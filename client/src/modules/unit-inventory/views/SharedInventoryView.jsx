@@ -29,8 +29,9 @@ import { DamageForm, DamageList } from "../components/Damages";
 import { ItemPhotos, ProofPhotos } from "../components/Photos";
 import { VideoRecorder, formatDuration, formatMb, MAX_VIDEO_SECONDS } from "../components/Video";
 import { CleanerIntro, CleanerHelp } from "../components/CleanerHelp";
-import { FunctionCheckList } from "../components/FunctionChecks";
-import { CleanerTasks } from "../components/OwnerService";
+import { FunctionCheckList, labelOf as fnLabelOf } from "../components/FunctionChecks";
+import { CleanerTasks, taskView } from "../components/OwnerService";
+import { PendingSummary } from "../components/PendingSummary";
 import CheckoutReports from "../components/Reports";
 import { HistoryList } from "../components/History";
 import { UINV_CSS } from "../styles";
@@ -525,6 +526,25 @@ export default function SharedInventoryView({ token }) {
     if (next) goToArea(next.key);
   };
 
+  // "📋 Lo que te falta": everything still open, by name, each a way to
+  // get to it (a search is cleared first so the target is on the list).
+  const jumpTo = (id, block = 'center') => { setSearch(''); setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block }); }, 50); };
+  const pendingRows = [
+    { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
+      chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); goToArea(g.key); } })) },
+    { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
+      chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
+    { key: 'notes', title: T('pendingNotes', { n: tasksLeft.length }), how: T('pendingNotesHow'),
+      chips: tasksLeft.map(t => ({ key: t.id, label: `📝 ${taskView(lang, t).text}`, onClick: () => jumpTo(`uinv-note-${t.id}`) })) },
+    { key: 'fn', title: T('pendingFn', { n: fnLeft.length }), how: T('pendingFnHow'),
+      chips: fnLeft.map(c => ({ key: c.id, label: `🔌 ${fnLabelOf(lang, c)}`, onClick: () => jumpTo(`uinv-fn-${c.id}`) })) },
+    { key: 'video', title: T('pendingVideo'), how: T('pendingVideoHow'),
+      chips: videoDone ? [] : [{ key: 'video', label: T('pendingVideoChip'), onClick: () => jumpTo('uinv-video', 'start') }] },
+  ].filter(r => r.chips.length);
+  const pendingTotal = pendingRows.reduce((n, r) => n + r.chips.length, 0);
+  const goToPending = () => { const el = document.getElementById('uinv-todo'); if (el) el.scrollIntoView({ block: 'start' }); };
+  const goToFinish = () => { const el = document.querySelector('.uinv-done'); if (el) el.scrollIntoView({ block: 'center' }); };
+
   return shell(
     <>
       <div className="uinv-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'nowrap' }}>
@@ -609,6 +629,8 @@ export default function SharedInventoryView({ token }) {
         </div>
       )}
 
+      {items.length > 0 && <PendingSummary lang={lang} rows={pendingRows} onFinish={goToFinish} />}
+
       {videoRequired && !videoDone && (
         <div className="uinv-box uinv-video-alert" role="note">
           <h2>{T('videoAlertTitle')}</h2>
@@ -622,7 +644,8 @@ export default function SharedInventoryView({ token }) {
       {items.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('empty')}</p>}
       {items.length > 0 && (
         <>
-          <FilterBar lang={lang} search={search} onSearch={setSearch} required={requiredItems.length} view={showing} onView={setView} />
+          <FilterBar lang={lang} search={search} onSearch={setSearch} required={requiredItems.length} view={showing} onView={setView}
+            pending={pendingTotal} onPending={goToPending} />
           <DiffSummary lang={lang} total={items.length} tally={tallyDiffs(items, diffOf)} shared />
           <LastCheckLine lang={lang} lastCheck={lastCheck} />
           <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredItems.length} total={items.length} hint={T('reqHintShared')} />
@@ -633,7 +656,8 @@ export default function SharedInventoryView({ token }) {
             ackFor={ackFor}
             badgeFor={it => (openDamageOf(it)
               ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
-            areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span> : null)}
+            areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
+              : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
             keepAreas={showing === 'required' && !needle ? plainAreaKeys : undefined} allItems={items}
             areaFooter={needle ? undefined : (g => {
               const full = groupByKey.get(g.key) || g;
@@ -655,6 +679,7 @@ export default function SharedInventoryView({ token }) {
               return (
                 <div className="uinv-area-foot">
                   {plainAreaKeys.has(g.key) && showing === 'required' && <span className="uinv-meta" style={{ flex: '1 1 100%' }}>{T('areaNoStarsHint')}</span>}
+                  <span className="uinv-meta uinv-area-how">{T(issue ? 'areaFootIssue' : 'areaFootHow')}</span>
                   {canShowAll && (
                     <button type="button" role="switch" aria-checked={showAll} className={`uinv-btn uinv-btn-sm uinv-area-showall${showAll ? ' uinv-on' : ''}`}
                       onClick={() => toggleShownArea(g.key)}>{T(showAll ? 'areaShowAllOn' : 'areaShowAllOff', { n: full.items.length })}</button>

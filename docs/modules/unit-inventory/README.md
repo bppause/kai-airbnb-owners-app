@@ -315,6 +315,18 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **What is still open.** Near the top of the cleaning-service page,
+  "📋 Lo que te falta (N)" lists everything left before the count can
+  be completed — areas not checked, ★ items not confirmed, the owner's
+  notes not answered, working checks not answered, the video — one row
+  per kind, each saying what to do, with the names as buttons that go
+  to them (a search is cleared first; long lists show 4 then "+N más").
+  With nothing left it reads "✓ No falta nada" with "✓ Ir a terminar".
+  The sticky search bar carries "📋 N" (or "📋 ✓") back to it. Area
+  headings say "⏳ Pendiente" / "✓ Revisada"; each area's end says when
+  to tap "✓ Todo bien" and to report problems first; each working check
+  and owner note says "⏳ Pendiente: …" with what to tap, and an answered
+  check "✓ Listo: funciona — Luz" (or no funciona, or with new batteries).
 - **Every area confirmed.** Each area is checked at every visit, even
   one with no ★ items — all areas by default. At the end of an area the
   cleaner taps "✓ Todo bien en esta área" (items not changed take their

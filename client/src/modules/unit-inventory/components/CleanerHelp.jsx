@@ -39,6 +39,10 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
           'Type your name under “Your name”. It is saved with your changes so the owner knows who checked.'),
         pick('No necesitas cuenta ni contraseña: este enlace es solo para este apartamento.',
           'You don’t need an account or password: this link is only for this apartment.'),
+        pick('“📋 Lo que te falta”, arriba, muestra todo lo que aún no has hecho (áreas, artículos ★, notas del propietario, pruebas y el video) y qué hacer en cada caso. Toca un nombre para ir a él. Desde cualquier parte, el botón “📋” junto al buscador te trae de vuelta; cuando muestra “📋 ✓” ya no falta nada.',
+          '“📋 Still to do”, at the top, shows everything you haven’t done yet (areas, ★ items, owner notes, checks and the video) and what to do for each. Tap a name to go to it. From anywhere, the “📋” button by the search box brings you back; when it shows “📋 ✓” nothing is left.'),
+        pick('Lo que falta dice “⏳ Pendiente”; lo que ya hiciste dice “✓”.',
+          'What is left says “⏳ To check” or “⏳ To do”; what you have done shows “✓”.'),
       ],
     },
     {

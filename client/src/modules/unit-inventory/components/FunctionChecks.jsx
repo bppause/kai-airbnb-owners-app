@@ -14,7 +14,7 @@ import { useAutoTranslate } from "./autoTranslate";
 // (its photo count): what decides whether the list has unsaved changes.
 const bare = (c) => { const { key, photoCount, ...rest } = c; return rest; };
 const isEn = (lang) => String(lang || '').toLowerCase().startsWith('en');
-const labelOf = (lang, c) => primaryText(lang, c.labelEn, c.labelEs);
+export const labelOf = (lang, c) => primaryText(lang, c.labelEn, c.labelEs);
 const otherLabelOf = (lang, c) => {
   const own = labelOf(lang, c);
   const other = isEn(lang) ? c.labelEs : c.labelEn;
@@ -65,7 +65,7 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
           const how = primaryText(lang, c.howEn, c.howEs);
           const other = otherLabelOf(lang, c);
           return (
-            <li key={c.id} className={`uinv-fn-row${a ? ` uinv-fn-${a.status}` : ''}${a && a.batteries ? ' uinv-fn-bat-on' : ''}`}>
+            <li key={c.id} id={`uinv-fn-${c.id}`} className={`uinv-fn-row${a ? ` uinv-fn-${a.status}` : ''}${a && a.batteries ? ' uinv-fn-bat-on' : ''}`}>
               <div className="uinv-fn-what">
                 {photos && c.photoCount > 0
                   ? <ItemThumb lang={lang} item={photoSubject(c, c.photoCount)} load={photos.loadFirst} small />
@@ -75,6 +75,10 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
                   {other && <span className="uinv-area-other">{other}</span>}
                   {how && <span className="uinv-meta">{how}</span>}
                   {item && <span className="uinv-meta">{T('fnItem', { name: primaryText(lang, item.nameEn, item.nameEs) })}</span>}
+                  {/* Whether this one still needs an answer, and what to do. */}
+                  {!a
+                    ? <span className="uinv-fn-status uinv-fn-status-pend">{T('fnStatusPending')}</span>
+                    : <span className={`uinv-fn-status uinv-fn-status-${a.status === 'fail' ? 'fail' : 'ok'}`}>{T(a.status === 'fail' ? 'fnStatusFail' : a.batteries ? 'fnStatusBat' : 'fnStatusOk', { who: a.by || '' })}</span>}
                 </div>
               </div>
               <div className="uinv-fn-btns" role="group" aria-label={labelOf(lang, c)}>
