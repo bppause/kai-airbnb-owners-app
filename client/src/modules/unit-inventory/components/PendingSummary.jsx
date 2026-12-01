@@ -6,18 +6,20 @@
 // The sticky search bar carries a "📋 N" chip that comes back here.
 import { useState } from "react";
 import { tr } from "../strings";
+import { HelpTip } from "./CleanerHelp";
 
 const SHOW = 4;
 
 // `rows`: [{ key, title, how, chips: [{ key, label, onClick }] }] — only
 // rows with something left. `onFinish` goes to the finish box.
-export function PendingSummary({ lang, rows, onFinish }) {
+export function PendingSummary({ lang, rows, onFinish, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const [expanded, setExpanded] = useState({});
   const total = rows.reduce((n, r) => n + r.chips.length, 0);
   if (!total) {
     return (
-      <div className="uinv-box uinv-todo uinv-todo-none" id="uinv-todo">
+      <div className="uinv-box uinv-todo uinv-todo-none uinv-has-tip" id="uinv-todo">
+        <HelpTip lang={lang} topic="todo" onHelp={onHelp} />
         <h2>{T('pendingNoneTitle')}</h2>
         <p className="uinv-help">{T('pendingNone')}</p>
         <button type="button" className="uinv-btn uinv-btn-p" onClick={onFinish}>{T('pendingFinishGo')}</button>
@@ -25,7 +27,8 @@ export function PendingSummary({ lang, rows, onFinish }) {
     );
   }
   return (
-    <div className="uinv-box uinv-todo" id="uinv-todo">
+    <div className="uinv-box uinv-todo uinv-has-tip" id="uinv-todo">
+      <HelpTip lang={lang} topic="todo" onHelp={onHelp} />
       <h2>{T('pendingTitle', { n: total })}</h2>
       <p className="uinv-help">{T('pendingHelp')}</p>
       {rows.map(r => {

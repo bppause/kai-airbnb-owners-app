@@ -28,7 +28,7 @@ import { ProposeItemForm, PendingProposals } from "../components/Proposals";
 import { DamageForm, DamageList } from "../components/Damages";
 import { ItemPhotos, ProofPhotos } from "../components/Photos";
 import { VideoRecorder, formatDuration, formatMb, MAX_VIDEO_SECONDS } from "../components/Video";
-import { CleanerIntro, CleanerHelp } from "../components/CleanerHelp";
+import { CleanerIntro, CleanerHelp, HelpTip } from "../components/CleanerHelp";
 import { FunctionCheckList, labelOf as fnLabelOf } from "../components/FunctionChecks";
 import { CleanerTasks, taskView } from "../components/OwnerService";
 import { PendingSummary } from "../components/PendingSummary";
@@ -172,9 +172,12 @@ export default function SharedInventoryView({ token }) {
   // First visit on this phone: a short welcome. The full guide opens from
   // the ❓ button any time.
   const [showIntro, setShowIntro] = useState(() => !readStored(INTRO_KEY));
-  const [helpOpen, setHelpOpen] = useState(false);
+  // The guide: null (closed), 'all', or the key of one part of it (a
+  // section's own ❓ opens just that part).
+  const [helpTopic, setHelpTopic] = useState(null);
+  const openHelp = useCallback((topic) => setHelpTopic(topic || 'all'), []);
   const dismissIntro = () => { setShowIntro(false); writeStored(INTRO_KEY, '1'); };
-  const closeHelp = useCallback(() => setHelpOpen(false), []);
+  const closeHelp = useCallback(() => setHelpTopic(null), []);
 
   const shell = (children) => (
     <div className="uinv uinv-page">
@@ -553,7 +556,7 @@ export default function SharedInventoryView({ token }) {
           <p className="uinv-sub">{[unit.tower, `${T('apt')} ${unit.apt || ''}`].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="uinv-head-tools">
-          <button type="button" className="uinv-btn uinv-help-btn" onClick={() => setHelpOpen(true)}>{T('helpBtn')}</button>
+          <button type="button" className="uinv-btn uinv-help-btn" onClick={() => openHelp('all')}>{T('helpBtn')}</button>
           <select className="uinv-lang" value={lang} onChange={e => changeLang(e.target.value)} aria-label="Idioma / Language">
             <option value="es-CO">Español</option>
             <option value="en">English</option>
@@ -562,11 +565,11 @@ export default function SharedInventoryView({ token }) {
       </div>
       {showIntro && (
         <CleanerIntro lang={lang} videoRequired={videoRequired}
-          onDismiss={dismissIntro} onHelp={() => { dismissIntro(); setHelpOpen(true); }} />
+          onDismiss={dismissIntro} onHelp={() => { dismissIntro(); openHelp('all'); }} />
       )}
-      {helpOpen && (
-        <CleanerHelp lang={lang} required={requiredItems.length} videoRequired={videoRequired} proofEnabled={proofEnabled} functions={functionChecks.length}
-          onClose={closeHelp} />
+      {helpTopic && (
+        <CleanerHelp key={[].concat(helpTopic).join()} lang={lang} required={requiredItems.length} videoRequired={videoRequired} proofEnabled={proofEnabled} functions={functionChecks.length}
+          notes={tasks.length} topic={helpTopic === 'all' ? null : helpTopic} onClose={closeHelp} />
       )}
       <div className="uinv-box uinv-task">
         <h2>{T('taskTitle')}</h2>
@@ -629,7 +632,7 @@ export default function SharedInventoryView({ token }) {
         </div>
       )}
 
-      {items.length > 0 && <PendingSummary lang={lang} rows={pendingRows} onFinish={goToFinish} />}
+      {items.length > 0 && <PendingSummary lang={lang} rows={pendingRows} onFinish={goToFinish} onHelp={openHelp} />}
 
       {videoRequired && !videoDone && (
         <div className="uinv-box uinv-video-alert" role="note">
@@ -639,7 +642,7 @@ export default function SharedInventoryView({ token }) {
         </div>
       )}
 
-      <CleanerTasks lang={lang} tasks={tasks} damageNews={damageNews} items={items} busy={busy} onToggle={toggleTask} />
+      <CleanerTasks lang={lang} tasks={tasks} damageNews={damageNews} items={items} busy={busy} onToggle={toggleTask} onHelp={openHelp} />
 
       {items.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('empty')}</p>}
       {items.length > 0 && (
@@ -649,6 +652,7 @@ export default function SharedInventoryView({ token }) {
           <DiffSummary lang={lang} total={items.length} tally={tallyDiffs(items, diffOf)} shared />
           <LastCheckLine lang={lang} lastCheck={lastCheck} />
           <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredItems.length} total={items.length} hint={T('reqHintShared')} />
+          <button type="button" className="uinv-btn uinv-btn-sm uinv-help-link" onClick={() => openHelp(['count', 'problem'])}>{T('helpListLink')}</button>
           {visible.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('noMatches')}</p>}
           {/* A search opens every area that has a match, whatever was folded. */}
           <ItemList items={visible} lang={lang} folding={folding} forceOpen={!!needle} busy={busy} expectedLabel={T('expected')}
@@ -697,19 +701,19 @@ export default function SharedInventoryView({ token }) {
       )}
 
       {proposing
-        ? <ProposeItemForm lang={lang} areas={groupByArea(items, lang).filter(g => g.areaEn || g.areaEs)} busy={busy} onSend={propose} onCancel={() => setProposing(false)} />
+        ? <ProposeItemForm onHelp={openHelp} lang={lang} areas={groupByArea(items, lang).filter(g => g.areaEn || g.areaEs)} busy={busy} onSend={propose} onCancel={() => setProposing(false)} />
         : <div className="uinv-action"><button type="button" className="uinv-btn uinv-propose-open" disabled={busy} onClick={() => setProposing(true)}>{T('proposeBtn')}</button></div>}
       <PendingProposals lang={lang} proposals={proposals} />
 
       {damaging
-        ? <DamageForm key={damaging.seq} lang={lang} areas={groupByArea(items, lang)} preset={damaging.preset} presetDescription={damaging.description} openDamages={[...openDamages, ...damages.filter(d => !openDamages.some(o => o.id === d.id))]} busy={busy} onSend={reportDamage} onCancel={() => setDamaging(null)}
+        ? <DamageForm onHelp={openHelp} key={damaging.seq} lang={lang} areas={groupByArea(items, lang)} preset={damaging.preset} presetDescription={damaging.description} openDamages={[...openDamages, ...damages.filter(d => !openDamages.some(o => o.id === d.id))]} busy={busy} onSend={reportDamage} onCancel={() => setDamaging(null)}
             loadFirst={photoStore.loadFirst}
             suggest={suggestEnabled ? (photo, description) => api.post(`${base}/damages/suggest`, { name: name.trim(), photo: photo || undefined, description }) : undefined} />
         : <div className="uinv-action"><button type="button" className="uinv-btn uinv-btn-danger uinv-propose-open" disabled={busy} onClick={() => openDamage(null)}>{T('damageBtn')}</button></div>}
       <DamageList lang={lang} title={T('damagesVisit', { n: damages.length })} damages={damages} />
 
       {functionChecks.length > 0 && (
-        <FunctionCheckList lang={lang} checks={functionChecks} answers={functionAnswers} items={items} busy={busy} loadFirst={photoStore.loadFirst}
+        <FunctionCheckList onHelp={openHelp} lang={lang} checks={functionChecks} answers={functionAnswers} items={items} busy={busy} loadFirst={photoStore.loadFirst}
           photos={fnPhotos} proofCounts={functionProofCounts} visitKey={lastCheck ? lastCheck.id : ''}
           onProofCount={(id, n) => setState(prev => ({ ...prev, functionProofCounts: { ...prev.functionProofCounts, [id]: n } }))}
           onError={e => setMsg({ err: true, text: e?.message || String(e) })}
@@ -718,7 +722,8 @@ export default function SharedInventoryView({ token }) {
       )}
 
       {videoRequired && (
-        <div className="uinv-box uinv-video" id="uinv-video">
+        <div className="uinv-box uinv-video uinv-has-tip" id="uinv-video">
+          <HelpTip lang={lang} topic="video" onHelp={openHelp} />
           <h2>{T('videoTitle')}</h2>
           <p className="uinv-help">{T('videoHelp', { n: MAX_VIDEO_SECONDS / 60 })}</p>
           {videos.map(v => (
@@ -736,7 +741,7 @@ export default function SharedInventoryView({ token }) {
       )}
 
       {items.length > 0 && (
-        <CountComplete lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
+        <CountComplete onHelp={openHelp} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
           missing={[
             ...(areasLeft.length ? [{ key: 'areas', text: T('areasMissingShort', { n: areasLeft.length }), action: T('areasMissingGo'), onAction: () => goToArea(areasLeft[0].key) }] : []),
             ...(unacked.length ? [{ key: 'acks', text: T('ackMissingShort', { n: unacked.length }), action: T('ackMissingGo'), onAction: () => goToItem(unacked[0]) }] : []),

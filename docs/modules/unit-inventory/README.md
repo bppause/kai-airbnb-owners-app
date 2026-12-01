@@ -315,6 +315,14 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Help in each section.** Each part of the cleaning-service page —
+  "📋 Lo que te falta", the owner's notes, the working checks, the video,
+  the finish box, and the damage and add-item forms — has a round "?" at
+  its top right that opens the guide at just that part, with "📖 Ver
+  toda la guía" for the rest. Above the list, "❓ ¿Cómo revisar las áreas
+  y los artículos?" opens counting and what to do when something is
+  wrong. "❓ Ayuda" at the top still opens the whole guide, which now has
+  its own part on answering the owner's notes.
 - **What is still open.** Near the top of the cleaning-service page,
   "📋 Lo que te falta (N)" lists everything left before the count can
   be completed — areas not checked, ★ items not confirmed, the owner's

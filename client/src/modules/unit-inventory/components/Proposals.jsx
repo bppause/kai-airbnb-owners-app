@@ -8,6 +8,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { tr, primaryText, secondaryText, formatWhen, parseCountInput } from "../strings";
+import { HelpTip } from "./CleanerHelp";
 
 const OTHER_AREA = '\u0000other';
 
@@ -17,7 +18,7 @@ const OTHER_AREA = '\u0000other';
 // language the page is in — the owner can add the other on approval.
 // `onSend(item)` resolves true when the proposal was accepted, and the
 // form then clears, keeping the area: things are added a room at a time.
-export function ProposeItemForm({ lang, areas, busy, onSend, onCancel }) {
+export function ProposeItemForm({ lang, areas, busy, onSend, onCancel, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const english = String(lang || '').toLowerCase().startsWith('en');
   const [name, setName] = useState('');
@@ -49,7 +50,8 @@ export function ProposeItemForm({ lang, areas, busy, onSend, onCancel }) {
   };
 
   return (
-    <div className="uinv-box uinv-propose" ref={boxRef}>
+    <div className="uinv-box uinv-propose uinv-has-tip" ref={boxRef}>
+      <HelpTip lang={lang} topic="add" onHelp={onHelp} />
       <h2>{T('proposeTitle')}</h2>
       <p className="uinv-help">{T('proposeHelp')}</p>
       <div style={{ display: 'grid', gap: 10 }}>

@@ -9,6 +9,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { tr, primaryText } from "../strings";
 import { ItemThumb, ItemPhotos, ProofPhotos } from "./Photos";
 import { useAutoTranslate } from "./autoTranslate";
+import { HelpTip } from "./CleanerHelp";
 
 // A check without what the editor adds (its key) or what is saved apart
 // (its photo count): what decides whether the list has unsaved changes.
@@ -37,7 +38,7 @@ const photoSubject = (c, n) => ({ id: 'fn:' + c.id, photoCount: n || 0, nameEn: 
 // each check has this visit; `onProofCount(checkId, n)`; `onError`.
 // `visitKey` changes when a count is completed, so the next visit's photo
 // boxes start empty.
-export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '' }) {
+export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const [saving, setSaving] = useState('');
   const done = checks.filter(c => answers[c.id]).length;
@@ -50,8 +51,9 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
     } finally { setSaving(''); }
   };
   return (
-    <div className="uinv-box uinv-fn" id="uinv-functions">
-      <div className="uinv-row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+    <div className="uinv-box uinv-fn uinv-has-tip" id="uinv-functions">
+      <HelpTip lang={lang} topic="fn" onHelp={onHelp} />
+      <div className={`uinv-row${onHelp ? ' uinv-tip-row' : ''}`} style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
         <h2 style={{ margin: 0 }}>{T('fnTitle')}</h2>
         <span className={`uinv-progress${done === checks.length ? ' uinv-progress-done' : ''}`}>
           {T('fnProgress', { done, n: checks.length })}{failed ? ` · ${T('fnFailedCount', { n: failed })}` : ''}

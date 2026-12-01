@@ -15,6 +15,7 @@
 
 import React, { useState } from "react";
 import { tr, primaryText, noteForViewer, formatWhen } from "../strings";
+import { HelpTip } from "./CleanerHelp";
 
 export const taskView = (lang, t) => noteForViewer(lang, { currentNote: t.text, currentNoteLang: t.textLang, currentNoteTranslation: t.textTranslation });
 const itemName = (lang, items, id) => {
@@ -170,7 +171,7 @@ const RESOLUTION_KEYS = { repaired: 'resRepaired', replaced: 'resReplaced', othe
 // before the count can be finished; and what the owner did about recent
 // damage. `onToggle(task, 'done' | 'blocked' | 'undo', note)` resolves
 // true when saved.
-export function CleanerTasks({ lang, tasks, damageNews, items, busy, onToggle }) {
+export function CleanerTasks({ lang, tasks, damageNews, items, busy, onToggle, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   // The note being written: { id, mode: 'done' | 'blocked' }.
   const [noting, setNoting] = useState(null);
@@ -183,7 +184,8 @@ export function CleanerTasks({ lang, tasks, damageNews, items, busy, onToggle })
     try { if (await onToggle(t, action, withNote || '')) { setNoting(null); setNote(''); } } finally { setSaving(''); }
   };
   return (
-    <div className="uinv-box uinv-owner-notes" id="uinv-owner-notes">
+    <div className="uinv-box uinv-owner-notes uinv-has-tip" id="uinv-owner-notes">
+      {tasks.length > 0 && <HelpTip lang={lang} topic="notes" onHelp={onHelp} />}
       <h2>{T('ownerNotesTitle')}</h2>
       {tasks.length > 0 && <p className="uinv-help">{open.length ? T('ownerNotesHelp', { n: open.length }) : T('ownerNotesAllDone')}</p>}
       {tasks.map(t => {

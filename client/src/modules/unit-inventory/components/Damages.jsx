@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { tr, primaryText, formatWhen } from "../strings";
 import { PhotoStrip, PhotoButton, ItemThumb } from "./Photos";
+import { HelpTip } from "./CleanerHelp";
 
 export const MAX_DAMAGE_PHOTOS = 4;
 
@@ -84,7 +85,7 @@ export function matchDescription(description, allItems, max = MAX_DESC_HITS) {
 // taken asks Claude which item it shows, and ✨ asks again (from the
 // latest photo and the description, or the description alone), offering
 // up to three to pick from; nothing is linked until the person taps one.
-export function DamageForm({ lang, areas, preset, presetDescription, openDamages = [], busy, onSend, onCancel, loadFirst, suggest }) {
+export function DamageForm({ lang, areas, preset, presetDescription, openDamages = [], busy, onSend, onCancel, loadFirst, suggest, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const presetArea = preset ? areas.find(a => a.items.some(it => it.id === preset.id)) : null;
   const [description, setDescription] = useState(presetDescription || '');
@@ -197,7 +198,8 @@ export function DamageForm({ lang, areas, preset, presetDescription, openDamages
   const working = busy;
 
   return (
-    <div className="uinv-box uinv-damages" ref={boxRef}>
+    <div className="uinv-box uinv-damages uinv-has-tip" ref={boxRef}>
+      <HelpTip lang={lang} topic="damage" onHelp={onHelp} />
       <h2>{T('damageTitle')}</h2>
       <p className="uinv-help">{T('damageHelp')}</p>
       <div style={{ display: 'grid', gap: 10 }}>

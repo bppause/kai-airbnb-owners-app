@@ -10,18 +10,19 @@
 // depend on the unit (★ items, the checkout video) only appear when they
 // apply.
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { tr } from "../strings";
 
 const english = (lang) => String(lang || '').toLowerCase().startsWith('en');
 
-// Each section: { icon, title, points: [string] }. `opts` says which
-// parts apply to this unit.
-const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
+// Each section: { key, icon, title, points: [string] }. `opts` says which
+// parts apply to this unit. `key` lets a section's own ❓ open just it.
+const guide = (lang, { required, videoRequired, proofEnabled, functions, notes }) => {
   const en = english(lang);
   const pick = (es, enText) => (en ? enText : es);
   const sections = [
     {
+      key: 'when',
       icon: '🕒',
       title: pick('Cuándo usarlo', 'When to use it'),
       points: [
@@ -32,6 +33,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'start',
       icon: '👤',
       title: pick('Antes de empezar', 'Before you start'),
       points: [
@@ -39,6 +41,13 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
           'Type your name under “Your name”. It is saved with your changes so the owner knows who checked.'),
         pick('No necesitas cuenta ni contraseña: este enlace es solo para este apartamento.',
           'You don’t need an account or password: this link is only for this apartment.'),
+      ],
+    },
+    {
+      key: 'todo',
+      icon: '📋',
+      title: pick('Lo que te falta', 'Still to do'),
+      points: [
         pick('“📋 Lo que te falta”, arriba, muestra todo lo que aún no has hecho (áreas, artículos ★, notas del propietario, pruebas y el video) y qué hacer en cada caso. Toca un nombre para ir a él. Desde cualquier parte, el botón “📋” junto al buscador te trae de vuelta; cuando muestra “📋 ✓” ya no falta nada.',
           '“📋 Still to do”, at the top, shows everything you haven’t done yet (areas, ★ items, owner notes, checks and the video) and what to do for each. Tap a name to go to it. From anywhere, the “📋” button by the search box brings you back; when it shows “📋 ✓” nothing is left.'),
         pick('Lo que falta dice “⏳ Pendiente”; lo que ya hiciste dice “✓”.',
@@ -46,6 +55,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'count',
       icon: '🔢',
       title: pick('1. Cuenta los artículos', '1. Count the items'),
       points: [
@@ -68,6 +78,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'problem',
       icon: '📝',
       title: pick('Si algo falta o está dañado (con o sin ★)', 'If something is missing or damaged (with or without ★)'),
       points: [
@@ -82,6 +93,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'damage',
       icon: '⚠️',
       title: pick('2. Reporta daños', '2. Report damage'),
       points: [
@@ -96,6 +108,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'add',
       icon: '＋',
       title: pick('¿Encontraste algo que no está en la lista?', 'Found something that isn’t on the list?'),
       points: [
@@ -104,6 +117,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'save',
       icon: '💾',
       title: pick('Guardar', 'Saving'),
       points: [
@@ -116,9 +130,27 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
   ];
   // The steps after "2. Report damage" are numbered by which apply.
   let step = 3;
+  if (notes > 0) {
+    const n = step++;
+    sections.push({
+      key: 'notes',
+      icon: '📝',
+      title: pick(`${n}. Responde las notas del propietario (obligatorio)`, `${n}. Answer the owner’s notes (required)`),
+      points: [
+        pick('En “📝 Del propietario” están las cosas que el propietario pidió para esta visita (revisar algo, cambiar pilas, tomar una foto…).',
+          'Under “📝 From the owner” are the things the owner asked for this visit (check something, change batteries, take a photo…).'),
+        pick('Hazlo y toca “✓ Hecho”, o “✓ Hecho, con nota” si quieres contarle algo.',
+          'Do it and tap “✓ Done”, or “✓ Done, with a note” if you want to tell them something.'),
+        pick('Si no se pudo, toca “✗ No se pudo” y escribe por qué.', 'If it couldn’t be done, tap “✗ Couldn’t do it” and write why.'),
+        pick('No puedes terminar el conteo hasta responder todas. Si te equivocas, toca “Deshacer”.',
+          'You can’t finish the count until all are answered. If you make a mistake, tap “Undo”.'),
+      ],
+    });
+  }
   if (functions > 0) {
     const n = step++;
     sections.push({
+      key: 'fn',
       icon: '🔌',
       title: pick(`${n}. Prueba que todo funcione (obligatorio)`, `${n}. Test that everything works (required)`),
       points: [
@@ -137,11 +169,12 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
   if (videoRequired) {
     const n = step++;
     sections.push({
+      key: 'video',
       icon: '🎥',
       title: pick(`${n}. Graba el video (obligatorio)`, `${n}. Record the video (required)`),
       points: [
-        pick('Sin el video no puedes terminar el inventario: el botón “✓ Conteo completo” te lo pedirá. Lo mismo con las notas del propietario (“📝 Del propietario”): responde cada una con “✓ Hecho” o “✗ No se pudo” y el motivo.',
-          'Without the video you can’t finish the inventory: the “✓ Count complete” button will ask for it. The same goes for the owner’s notes (“📝 From the owner”): answer each with “✓ Done” or “✗ Couldn’t do it” and the reason.'),
+        pick('Sin el video no puedes terminar el inventario: el botón “✓ Conteo completo” te lo pedirá.',
+          'Without the video you can’t finish the inventory: the “✓ Count complete” button will ask for it.'),
         pick('Con el apartamento ya limpio, toca “🎥 Grabar video” y luego “● Empezar a grabar”.',
           'With the apartment clean, tap “🎥 Record video” and then “● Start recording”.'),
         pick('Este video es la evidencia ante Airbnb si un huésped causa daños. Por eso: camina despacio, con buena luz, por cada habitación, baños, cocina y balcones, y muestra muebles, paredes, pisos, puertas y electrodomésticos. Máximo 3 minutos.',
@@ -153,6 +186,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
   }
   sections.push(
     {
+      key: 'finish',
       icon: '✅',
       title: pick(`${step}. Termina`, `${step}. Finish`),
       points: [
@@ -167,6 +201,7 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions }) => {
       ],
     },
     {
+      key: 'trouble',
       icon: '🛟',
       title: pick('Si algo no funciona', 'If something doesn’t work'),
       points: [
@@ -198,11 +233,25 @@ export function CleanerIntro({ lang, videoRequired, onDismiss, onHelp }) {
   );
 }
 
-// The full guide, over the page. Closes with ✕, the button at the end,
-// Escape, or a tap outside it.
-export function CleanerHelp({ lang, required, videoRequired, proofEnabled, functions = 0, onClose }) {
+// A section's own ❓, at the top right of its box (give the box the class
+// `uinv-has-tip`): opens the guide at just that part. Nothing without
+// `onHelp`, so the owner's screens, which share some boxes, show none.
+export function HelpTip({ lang, topic, onHelp }) {
+  if (!onHelp) return null;
+  return (
+    <button type="button" className="uinv-help-tip" aria-label={tr(lang, 'helpTipAria')} title={tr(lang, 'helpTipAria')}
+      onClick={() => onHelp(topic)}>?</button>
+  );
+}
+
+// The guide, over the page: all of it, or with `topic` (a section key or
+// a list of them) just those parts, and a button to the rest. Closes with
+// ✕, the button at the end, Escape, or a tap outside it.
+export function CleanerHelp({ lang, required, videoRequired, proofEnabled, functions = 0, notes = 0, topic = null, onClose }) {
   const T = (k, v) => tr(lang, k, v);
   const closeRef = useRef(null);
+  const [whole, setWhole] = useState(!topic);
+  const sheetRef = useRef(null);
   useEffect(() => {
     const before = document.activeElement;
     if (closeRef.current) closeRef.current.focus();
@@ -216,21 +265,28 @@ export function CleanerHelp({ lang, required, videoRequired, proofEnabled, funct
       if (before && before.focus) before.focus();
     };
   }, [onClose]);
-  const sections = guide(lang, { required, videoRequired, proofEnabled, functions });
+  const all = guide(lang, { required, videoRequired, proofEnabled, functions, notes });
+  const keys = topic ? [].concat(topic) : [];
+  const part = all.filter(s => keys.includes(s.key));
+  const sections = whole || !part.length ? all : part;
+  const showWhole = () => { setWhole(true); setTimeout(() => { const o = sheetRef.current && sheetRef.current.parentElement; if (o) o.scrollTop = 0; window.scrollTo(0, 0); }, 0); };
   return (
     <div className="uinv-help-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="uinv-help-sheet" role="dialog" aria-modal="true" aria-labelledby="uinv-help-title">
+      <div className="uinv-help-sheet" ref={sheetRef} role="dialog" aria-modal="true" aria-labelledby="uinv-help-title">
         <div className="uinv-help-head">
           <h2 id="uinv-help-title">{T('helpTitle')}</h2>
           <button type="button" ref={closeRef} className="uinv-x" onClick={onClose} aria-label={T('close')}>✕</button>
         </div>
-        <p className="uinv-help">{T('helpIntro')}</p>
+        {sections === all && <p className="uinv-help">{T('helpIntro')}</p>}
         {sections.map(s => (
           <section key={s.title} className="uinv-help-sec">
             <h3><span aria-hidden="true">{s.icon}</span> {s.title}</h3>
             <ul>{s.points.map(p => <li key={p}>{p}</li>)}</ul>
           </section>
         ))}
+        {sections !== all && (
+          <button type="button" className="uinv-btn uinv-help-whole" onClick={showWhole}>{T('helpWhole')}</button>
+        )}
         <button type="button" className="uinv-btn uinv-btn-p uinv-help-done" onClick={onClose}>{T('helpDone')}</button>
       </div>
     </div>
