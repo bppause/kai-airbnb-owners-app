@@ -16,7 +16,7 @@
 import React, { useState } from "react";
 import { tr, primaryText, noteForViewer, formatWhen } from "../strings";
 
-const taskView = (lang, t) => noteForViewer(lang, { currentNote: t.text, currentNoteLang: t.textLang, currentNoteTranslation: t.textTranslation });
+export const taskView = (lang, t) => noteForViewer(lang, { currentNote: t.text, currentNoteLang: t.textLang, currentNoteTranslation: t.textTranslation });
 const itemName = (lang, items, id) => {
   const it = id ? items.find(x => x.id === id) : null;
   return it ? primaryText(lang, it.nameEn, it.nameEs) : '';
@@ -193,11 +193,12 @@ export function CleanerTasks({ lang, tasks, damageNews, items, busy, onToggle })
         const blocked = t.status === 'blocked';
         const writing = noting && noting.id === t.id ? noting.mode : '';
         return (
-          <div key={t.id} className={`uinv-task-row${done ? ' uinv-task-done' : ''}${blocked ? ' uinv-task-blocked' : ''}`}>
+          <div key={t.id} id={`uinv-note-${t.id}`} className={`uinv-task-row${done ? ' uinv-task-done' : ''}${blocked ? ' uinv-task-blocked' : ''}`}>
             <div className="uinv-task-text">
               <span>{done ? '✓ ' : blocked ? '✗ ' : '📝 '}{view.text}</span>
               {view.other && <span className="uinv-area-other">{view.other}</span>}
               {about && <span className="uinv-meta">{T('fnItem', { name: about })}</span>}
+              {!done && !blocked && <span className="uinv-note-status">{T('noteStatusPending')}</span>}
               {(done || blocked) && (
                 <span className="uinv-meta">
                   {T(blocked ? 'taskBlockedBy' : 'taskDoneBy', { who: t.doneBy, when: formatWhen(t.doneAt, lang) })}{t.doneNote ? ` · “${t.doneNote}”` : ''}

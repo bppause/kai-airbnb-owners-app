@@ -219,7 +219,9 @@ export function ItemList({ items, lang, folding, forceOpen = false, busy, expect
 // from wherever it is scrolled to. Beside it, once the owner has flagged
 // anything, a ★ chip that flips between the every-checkout items and
 // everything — the same choice as ViewSwitch, within thumb's reach.
-export function FilterBar({ lang, search, onSearch, required, view, onView }) {
+// `pending` (cleaning service only): how much is still to do, as a
+// "📋 N" chip (✓ once nothing is left) that `onPending` takes them to.
+export function FilterBar({ lang, search, onSearch, required, view, onView, pending, onPending }) {
   return (
     <div className="uinv-filterbar">
       <input className="uinv-input" type="search" value={search} placeholder={tr(lang, 'search')} enterKeyHint="search" onChange={e => onSearch(e.target.value)} />
@@ -227,6 +229,12 @@ export function FilterBar({ lang, search, onSearch, required, view, onView }) {
         <button type="button" className={`uinv-chip${view === 'required' ? ' uinv-chip-on' : ''}`} aria-pressed={view === 'required'}
           aria-label={tr(lang, 'filterRequired')} title={tr(lang, 'filterRequired')}
           onClick={() => onView(view === 'required' ? 'all' : 'required')}>★ {required}</button>
+      )}
+      {typeof pending === 'number' && (
+        <button type="button" className={`uinv-chip uinv-chip-pend${pending ? '' : ' uinv-chip-ok'}`}
+          aria-label={pending ? tr(lang, 'pendingChipAria', { n: pending }) : tr(lang, 'pendingChipDone')}
+          title={pending ? tr(lang, 'pendingChipAria', { n: pending }) : tr(lang, 'pendingChipDone')}
+          onClick={onPending}>{pending ? `📋 ${pending}` : '📋 ✓'}</button>
       )}
     </div>
   );
