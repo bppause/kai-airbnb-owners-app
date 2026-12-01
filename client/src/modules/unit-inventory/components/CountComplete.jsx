@@ -12,6 +12,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { tr, formatWhen, checkSummary } from "../strings";
+import { HelpTip } from "./CleanerHelp";
 
 // `lastCheck` is the server's record of the latest completed count, or null.
 export function LastCheckLine({ lang, lastCheck }) {
@@ -38,7 +39,7 @@ export function LastCheckLine({ lang, lastCheck }) {
 // `missing` lists what still stands in the way — [{ key, text, action,
 // onAction }] (the video, unanswered checks) — shown above the button so
 // nobody reaches the end without knowing.
-export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = [] }) {
+export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = [], onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const [asking, setAsking] = useState(false);
   const boxRef = useRef(null);
@@ -53,7 +54,8 @@ export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, c
 
   if (asking && damagePrompt) {
     return (
-      <div className="uinv-box uinv-done" ref={boxRef}>
+      <div className="uinv-box uinv-done uinv-has-tip" ref={boxRef}>
+        <HelpTip lang={lang} topic="finish" onHelp={onHelp} />
         <h2>{T('finishTitle')}</h2>
         <p className="uinv-help">{damagePrompt.covers}</p>
         <div className="uinv-finish">
@@ -67,7 +69,8 @@ export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, c
     );
   }
   return (
-    <div className="uinv-box uinv-done" ref={boxRef}>
+    <div className="uinv-box uinv-done uinv-has-tip" ref={boxRef}>
+      <HelpTip lang={lang} topic="finish" onHelp={onHelp} />
       <h2>{T('countDoneTitle')}</h2>
       <p className="uinv-help">{T('countDoneHelp')}</p>
       {missing.length > 0 && (

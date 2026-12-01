@@ -150,6 +150,13 @@ export const UINV_CSS = `
 .uinv-help-head{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0 10px;border-bottom:1px solid rgba(47,79,58,.12);z-index:1}
 .uinv-help-head h2{margin:0;font-size:1.15rem}
 .uinv-help-sec{margin-top:14px}
+.uinv-has-tip{position:relative}
+.uinv-has-tip > h2:first-of-type,.uinv-has-tip > .uinv-tip-row{padding-right:50px}
+.uinv-help-tip{position:absolute;top:6px;right:6px;width:44px;height:44px;border-radius:999px;border:1px solid rgba(47,79,58,.3);background:#fff;color:#1d3a2b;font-weight:800;font-size:1.05rem;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.uinv-help-tip:hover{background:#eef3f1}
+.uinv-help-tip:focus-visible{outline:3px solid #2f6f4f;outline-offset:2px}
+.uinv-help-whole{width:100%;margin-top:16px;min-height:44px}
+.uinv-help-link{min-height:44px;width:100%;justify-content:flex-start;text-align:left;margin:4px 0 8px}
 .uinv-help-sec h3{margin:0 0 6px;font-size:1rem;color:#1d3a2b}
 .uinv-help-sec ul{margin:0;padding-left:20px;display:grid;gap:6px}
 .uinv-help-sec li{font-size:.95rem;line-height:1.45}
