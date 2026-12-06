@@ -243,13 +243,15 @@ export function FilterBar({ lang, search, onSearch, required, view, onView, pend
 // Switches the list between the items flagged for every checkout and
 // everything in the unit. Shown only when something is flagged; `hint`
 // says what the ★ means to whoever is looking.
-export function ViewSwitch({ lang, view, onChange, required, total, hint }) {
+// `labels` ({ required, all }) words the two buttons differently (the
+// cleaning service's "Lo obligatorio" / "Todo el inventario").
+export function ViewSwitch({ lang, view, onChange, required, total, hint, labels }) {
   if (!required) return null;
   return (
     <>
       <div className="uinv-switch" role="group">
-        <button type="button" className={view === 'required' ? 'uinv-switch-on' : ''} aria-pressed={view === 'required'} onClick={() => onChange('required')}>{tr(lang, 'viewRequired', { n: required })}</button>
-        <button type="button" className={view === 'all' ? 'uinv-switch-on' : ''} aria-pressed={view === 'all'} onClick={() => onChange('all')}>{tr(lang, 'viewAll', { n: total })}</button>
+        <button type="button" className={view === 'required' ? 'uinv-switch-on' : ''} aria-pressed={view === 'required'} onClick={() => onChange('required')}>{tr(lang, (labels && labels.required) || 'viewRequired', { n: required })}</button>
+        <button type="button" className={view === 'all' ? 'uinv-switch-on' : ''} aria-pressed={view === 'all'} onClick={() => onChange('all')}>{tr(lang, (labels && labels.all) || 'viewAll', { n: total })}</button>
       </div>
       <p className="uinv-help">{hint}</p>
     </>

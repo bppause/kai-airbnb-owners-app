@@ -62,9 +62,10 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions, notes }
       title: pick('1. Cuenta los artículos', '1. Count the items'),
       points: [
         required > 0
-          ? pick(`Los ${required} artículos marcados ★ se cuentan en cada salida. Los demás están en la lista para que el propietario sepa todo lo que hay: no hace falta contarlos uno por uno (toca “Todos” para verlos).`,
-            `The ${required} items marked ★ are counted at every checkout. The others are on the list so the owner knows everything in the apartment: they don’t need counting one by one (tap “All” to see them).`)
-          : pick('Revisa todos los artículos de la lista.', 'Check every item on the list.'),
+          ? pick(`Los ${required} artículos marcados ★ se cuentan en cada salida. Los demás están en la lista para que el propietario sepa todo lo que hay: no hace falta contarlos uno por uno (toca “📋 Todo el inventario” para verlos, por ejemplo para reportar algo que falta o está dañado).`,
+            `The ${required} items marked ★ are counted at every checkout. The others are on the list so the owner knows everything in the apartment: they don’t need counting one by one (tap “📋 Whole inventory” to see them, e.g. to report something missing or damaged).`)
+          : pick('No hay artículos para contar uno por uno: revisa y confirma las áreas en “🧾 Áreas revisadas”. El inventario completo está en “📋 Ver todo el inventario”, por si quieres reportar algo que falta o está dañado.',
+            'There are no items to count one by one: check and confirm the areas in “🧾 Areas checked”. The whole inventory is under “📋 See the whole inventory”, in case you want to report something missing or damaged.'),
         ...(required > 0 ? [pick('⚠️ Importante: aunque un artículo no tenga ★, si notas que falta o está dañado, repórtalo igual. Búscalo con el buscador, corrige el número y deja una nota, o toca “⚠️ Daño” en el artículo.',
           '⚠️ Important: even if an item has no ★, if you notice it is missing or damaged, report it anyway. Find it with the search box, correct the number and leave a note, or tap “⚠️ Damage” on the item.')] : []),
         ...(required > 0 ? [pick('Cada artículo ★ hay que confirmarlo: cuéntalo, revisa que no esté dañado ni falte nada y toca “✓ Completo y sin daño” (o “✓ Revisado (con faltante o daño)” si algo no está bien). No puedes terminar sin confirmarlos todos.',

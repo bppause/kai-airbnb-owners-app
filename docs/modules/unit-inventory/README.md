@@ -315,6 +315,14 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Only what's required, by default.** The cleaning service's page
+  opens on what's required: the two views read "★ Lo obligatorio (n)"
+  and "📋 Todo el inventario (n)", with a line saying the whole
+  inventory is only needed to report something missing or damaged. With
+  nothing marked ★, the whole list is folded away behind "📋 Ver todo el
+  inventario (n)" (and "Ocultar el inventario" puts it back); the areas
+  are confirmed from the checklist, and going to an area from there
+  unfolds the list. A search always looks through everything.
 - **Areas: checklist, comments, and the owner's choices.** Above the
   cleaning service's list, "🧾 Áreas revisadas: 2 de 7" (with a bar)
   lists the areas still to confirm. How they're confirmed is the owner's

@@ -125,6 +125,9 @@ export default function SharedInventoryView({ token }) {
   // Which items to list: null until the person picks, which means "the
   // ones to count at every checkout, if the owner flagged any".
   const [view, setView] = useState(null);
+  // With nothing marked ★, the whole list is folded away until asked for:
+  // only what's required shows by default.
+  const [showAllList, setShowAllList] = useState(false);
   const folding = useAreaFolding();
   // The history section: closed (''), 'reports' or 'changes'; and the
   // changes once fetched.
@@ -543,6 +546,16 @@ export default function SharedInventoryView({ token }) {
     goToArea(areasLeft[0].key);
     return false;
   };
+  // The list hidden by default when nothing is marked ★ (see showAllList).
+  const listHidden = !requiredItems.length && !showAllList && !needle;
+  // Going to an area that isn't in the list shown: the ★ view switches to
+  // the whole inventory, and a folded-away list unfolds.
+  const revealArea = (key) => {
+    setSearch('');
+    if (showing === 'required' && plainAreaKeys.has(key)) setView('all');
+    if (!requiredItems.length) setShowAllList(true);
+    goToArea(key);
+  };
   const goToArea = (key) => {
     folding.open(key);
     setTimeout(() => { const el = document.getElementById('uinv-area-' + encodeURIComponent(key)); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
@@ -611,7 +624,7 @@ export default function SharedInventoryView({ token }) {
       ? { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasAllHow'),
         n: areasLeft.length, chips: areasLeft.length ? [{ key: 'all', label: T('pendingAreasAllChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] }
       : { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
-        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); if (showing === 'required' && plainAreaKeys.has(g.key)) setView('all'); goToArea(g.key); } })) },
+        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => revealArea(g.key) })) },
     { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
       chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
     { key: 'notes', title: T('pendingNotes', { n: tasksLeft.length }), how: T('pendingNotesHow'),
@@ -788,14 +801,24 @@ export default function SharedInventoryView({ token }) {
             pending={pendingTotal} onPending={goToPending} />
           <DiffSummary lang={lang} total={items.length} tally={tallyDiffs(items, diffOf)} shared />
           <LastCheckLine lang={lang} lastCheck={lastCheck} />
-          <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredItems.length} total={items.length} hint={T('reqHintShared')} />
+          <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredItems.length} total={items.length} hint={T('reqHintShared')}
+            labels={{ required: 'viewRequiredShared', all: 'viewAllShared' }} />
           <button type="button" className="uinv-btn uinv-btn-sm uinv-help-link" onClick={() => openHelp(['count', 'problem'])}>{T('helpListLink')}</button>
           {!needle && (
             <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={openHelp}
               isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
-              onGo={key => { setSearch(''); if (showing === 'required' && plainAreaKeys.has(key)) setView('all'); goToArea(key); }} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
+              onGo={revealArea} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
               onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
               onProblem={problemArea} problemOf={problemOf} />
+          )}
+          {listHidden ? (
+            <div className="uinv-box uinv-all-hidden">
+              <p className="uinv-help" style={{ marginTop: 0 }}>{T('allListHidden', { n: items.length })}</p>
+              <button type="button" className="uinv-btn" onClick={() => setShowAllList(true)}>{T('allListShow', { n: items.length })}</button>
+            </div>
+          ) : <>
+          {!requiredItems.length && !needle && (
+            <button type="button" className="uinv-btn uinv-btn-sm uinv-all-hide" onClick={() => setShowAllList(false)}>{T('allListHide')}</button>
           )}
           {visible.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('noMatches')}</p>}
           {/* A search opens every area that has a match, whatever was folded. */}
@@ -850,6 +873,7 @@ export default function SharedInventoryView({ token }) {
               <button type="button" className="uinv-btn uinv-btn-sm uinv-btn-danger uinv-dmg-quick" disabled={busy}
                 aria-label={T('damageQuickAria', { name: primaryText(lang, it.nameEn, it.nameEs) })} onClick={() => openDamage(it)}>{T('damageQuick')}</button>
             )} />
+          </>}
         </>
       )}
 
