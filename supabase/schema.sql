@@ -690,6 +690,11 @@ alter table public.unit_inventory_checks add column if not exists items_required
 -- areaEs, baseline, count, note, required }]), and how many damage
 -- reports came with it. This is the unit's dated report for a checkout.
 alter table public.unit_inventory_checks add column if not exists results jsonb not null default '[]'::jsonb;
+-- The cleaning service's comments at this count: one general comment
+-- on the apartment (areas_note), or per area: [{ areaEn, areaEs,
+-- status: 'ok' | 'issue', note }] (area_notes).
+alter table public.unit_inventory_checks add column if not exists areas_note text not null default '';
+alter table public.unit_inventory_checks add column if not exists area_notes jsonb not null default '[]'::jsonb;
 alter table public.unit_inventory_checks add column if not exists damages_count integer not null default 0;
 -- How many proof photos the cleaning service attached to this count.
 alter table public.unit_inventory_checks add column if not exists photos_count integer not null default 0;
@@ -900,6 +905,17 @@ create table if not exists public.unit_inventory_people (
 create index if not exists idx_unit_inventory_people_listing
   on public.unit_inventory_people(listing_id, created_at);
 
+-- Per-unit inventory settings. area_mode: how the cleaning service
+-- confirms the areas — 'each' (by area: each "todo bien" or "hay un
+-- problema" with a comment) or 'all' (general: all at once, with one
+-- comment on the apartment).
+create table if not exists public.unit_inventory_settings (
+  listing_id text primary key references public.listings(id) on delete cascade,
+  community_id text not null default 'kai',
+  area_mode text not null default 'each',
+  updated_at timestamptz not null default now()
+);
+
 -- A person of a cleaning service across every owner and unit, known by
 -- their WhatsApp number (digits with the country code, e.g.
 -- 573001234567). Each owner still adds them to their own units
@@ -1000,6 +1016,7 @@ alter table public.unit_inventory_function_checks disable row level security;
 alter table public.unit_inventory_function_results disable row level security;
 alter table public.unit_inventory_people disable row level security;
 alter table public.unit_inventory_cleaners disable row level security;
+alter table public.unit_inventory_settings disable row level security;
 alter table public.unit_inventory_tasks disable row level security;
 alter table public.unit_inventory_area_rules disable row level security;
 

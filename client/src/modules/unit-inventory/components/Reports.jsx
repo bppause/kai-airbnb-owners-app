@@ -40,6 +40,24 @@ function ReportDetail({ lang, check, detail, loadPhotos, loadVideos, keepVideo, 
           <div style={{ marginTop: 6 }}><ReportVideo lang={lang} count={check.videosCount} load={loadVideos} onKeep={keepVideo} unitName={unitName} /></div>
         </div>
       )}
+      {check.areasNote && (
+        <div className="uinv-report-note">
+          <h2>{T('reportAreasNote')}</h2>
+          <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>“{check.areasNote}”</p>
+        </div>
+      )}
+      {check.areaNotes && check.areaNotes.length > 0 && (
+        <div className="uinv-report-note">
+          <h2>{T('reportAreaNotes')}</h2>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+            {check.areaNotes.map((a, i) => (
+              <li key={i} className={a.status === 'issue' ? 'uinv-report-area-issue' : ''}>
+                <strong>{a.status === 'issue' ? '✗ ' : '✓ '}{primaryText(lang, a.areaEn, a.areaEs)}</strong>{a.note ? `: ${a.note}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {check.functionResults && check.functionResults.length > 0 && (
         <FunctionResults lang={lang} results={check.functionResults}
           photosFor={r => <ReportPhotos lang={lang} count={r.photos} load={() => loadPhotos(`fn:${r.id}`)} />} />

@@ -32,6 +32,7 @@ import { CleanerIntro, CleanerHelp, HelpTip } from "../components/CleanerHelp";
 import { FunctionCheckList, labelOf as fnLabelOf } from "../components/FunctionChecks";
 import { CleanerTasks, taskView } from "../components/OwnerService";
 import { PendingSummary } from "../components/PendingSummary";
+import { AreaChecklist, AreaProblem } from "../components/AreaChecklist";
 import CheckoutReports from "../components/Reports";
 import { HistoryList } from "../components/History";
 import { UINV_CSS } from "../styles";
@@ -45,6 +46,10 @@ const LANG_KEY = 'kai_inventory_lang';
 // Set once the welcome card has been closed on this phone.
 const INTRO_KEY = 'kai_inventory_intro_seen';
 const DRAFT_KEY = 'kai_inventory_draft:';
+// The comment on the areas being written this visit, per link.
+const AREAS_NOTE_KEY = 'kai_inventory_areas_note:';
+// By area: the problems written this visit ({ [areaKey]: { areaEn, areaEs, status, note } }).
+const AREA_NOTES_KEY = 'kai_inventory_area_notes:';
 // Unsaved counts older than this are dropped rather than restored: the
 // unit has likely been counted again since.
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -99,6 +104,12 @@ export default function SharedInventoryView({ token }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myHub, state.cleaner && state.cleaner.registered]);
   // Registering from a personal WhatsApp link: { name, busy, err, done }.
+  // The comment on the areas, sent with the completed count; kept on the
+  // phone until then.
+  const [areasNote, setAreasNoteState] = useState(() => readStored(AREAS_NOTE_KEY + token));
+  const setAreasNote = (v) => { setAreasNoteState(v); writeStored(AREAS_NOTE_KEY + token, v); };
+  const [areaNotes, setAreaNotesState] = useState(() => { try { return JSON.parse(readStored(AREA_NOTES_KEY + token) || '{}') || {}; } catch (_e) { return {}; } });
+  const setAreaNotes = (fn) => setAreaNotesState(prev => { const next = typeof fn === 'function' ? fn(prev) : fn; writeStored(AREA_NOTES_KEY + token, JSON.stringify(next)); return next; });
   const [reg, setReg] = useState({ name: '', email: '', phone: null, busy: false, err: '', done: null });
   const [search, setSearch] = useState('');
   // Areas whose every item is shown in the ★ view ("Ver todos los
@@ -158,6 +169,8 @@ export default function SharedInventoryView({ token }) {
       ackSince: d.ackSince || '',
       // Added by WhatsApp number: { registered } (see the registration card).
       cleaner: d.cleaner || null,
+      // How the owner wants the areas confirmed: 'each' or 'all' at once.
+      areaMode: d.areaMode === 'all' ? 'all' : 'each',
       // Areas the owner let off confirming; every other must be.
       areasExempt: d.areasExempt || [] });
     if (d.person && d.person.name) setName(d.person.name);
@@ -213,7 +226,7 @@ export default function SharedInventoryView({ token }) {
     return shell(<div className="uinv-msg uinv-msg-err">{state.notFound ? T('linkInactive') : state.text}</div>);
   }
 
-  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt, cleaner } = state;
+  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt, cleaner, areaMode } = state;
   // Their "Mis apartamentos" page, when this phone registered.
   const hubToken = readStored(HUB_KEY);
   // The note box shows the note in this person's language (see
@@ -270,8 +283,10 @@ export default function SharedInventoryView({ token }) {
       setDraft({});
       await load();
       setMsg({ text: okText });
+      return true;
     } catch (e) {
       setMsg({ err: true, text: e?.message || String(e) });
+      return false;
     } finally { setBusy(false); }
   };
   const save = () => {
@@ -281,9 +296,15 @@ export default function SharedInventoryView({ token }) {
   // Marks the count as complete, saving anything unsaved with it. The
   // Count complete box has already asked about damage by the time this
   // runs; the server attaches this visit's damage reports to the record.
-  const complete = () => {
+  const complete = async () => {
     const updates = pendingUpdates();
-    return updates ? send('checks', { updates }, T('countDoneSaved')) : undefined;
+    if (!updates) return undefined;
+    // General mode: one comment on the apartment; by area: each area's problem.
+    const note = state.areaMode === 'all' ? areasNote.trim() : '';
+    const perArea = state.areaMode === 'all' ? [] : Object.values(areaNotes).filter(a => a && a.note);
+    const ok = await send('checks', { updates, ...(note ? { areasNote: note } : {}), ...(perArea.length ? { areaNotes: perArea } : {}) }, T('countDoneSaved'));
+    if (ok) { setAreasNote(''); setAreaNotes({}); }
+    return ok;
   };
   // Sends a damage report (with its photos) to the owner. Unsaved counts
   // are left as they are.
@@ -535,28 +556,62 @@ export default function SharedInventoryView({ token }) {
   // "Área revisada": confirmed as typed. All the area's items (★ or not)
   // are confirmed and saved at once; the area folds with ✓ and the next
   // one to confirm opens.
-  const allGood = async (shown) => {
+  // What confirming an area sends: its items not yet confirmed this
+  // visit (those keep their confirmation and count), each at the number
+  // typed, or — nothing being off — at the expected count.
+  const areaTodo = (g) => {
+    const issue = areaHasIssue(g);
+    return g.items.filter(it => isDirty(it) || !isAcked(it)).map(it => ({
+      it, count: isDirty(it) ? typed(it).count : (issue || it.currentCount === it.baselineCount ? undefined : String(it.baselineCount)),
+    }));
+  };
+  // `stay`: from the areas checklist, which stays where it is.
+  const allGood = async (shown, { stay = false } = {}) => {
     if (msg && msg.err) setMsg(null);
     const g = groupByKey.get(shown.key) || shown;
-    const issue = areaHasIssue(g);
-    // items already confirmed this visit keep their confirmation (and count)
-    const todo = g.items.filter(it => isDirty(it) || !isAcked(it));
+    const todo = areaTodo(g);
     if (!todo.length) { folding.close(g.key); return; }
-    const ok = await confirmItems(todo.map(it => ({
-      it, count: isDirty(it) ? typed(it).count : (issue || it.currentCount === it.baselineCount ? undefined : String(it.baselineCount)),
-    })));
+    const ok = await confirmItems(todo);
     if (!ok) return;
     folding.close(g.key);
+    if (stay) return;
     const next = listGroups.find(x => x.key !== g.key && !areaConfirmed(x.key));
     if (next) goToArea(next.key);
   };
+  // The owner's "all at once": every area still to confirm, in one go.
+  const allGoodAll = async () => {
+    if (msg && msg.err) setMsg(null);
+    const todo = listGroups.filter(g => !areaConfirmed(g.key)).flatMap(areaTodo);
+    if (todo.length) await confirmItems(todo);
+  };
+  // "✗ Hay un problema": the area is checked, with what's wrong.
+  const problemArea = async (g, note) => {
+    const full = groupByKey.get(g.key) || g;
+    const todo = areaTodo(full);
+    const ok = todo.length ? await confirmItems(todo) : true;
+    if (!ok) return false;
+    setAreaNotes(prev => ({ ...prev, [full.key]: { areaEn: full.areaEn || '', areaEs: full.areaEs || '', status: 'issue', note } }));
+    folding.close(full.key);
+    return true;
+  };
+  const problemOf = (key) => (areaNotes[key] && areaNotes[key].status === 'issue' ? areaNotes[key].note : '');
+  const undoArea = async (g) => {
+    const ok = await confirmItems((groupByKey.get(g.key) || g).items.map(it => ({ it })), true);
+    if (ok) setAreaNotes(prev => { const next = { ...prev }; delete next[g.key]; return next; });
+    return ok;
+  };
+  const undoAllAreas = () => confirmItems(listGroups.flatMap(g => g.items).map(it => ({ it })), true);
+  const areaWho = (key) => { const g = groupByKey.get(key); return g ? ((g.items.find(it => it.checkedBy) || {}).checkedBy || '') : ''; };
 
   // "📋 Lo que te falta": everything still open, by name, each a way to
   // get to it (a search is cleared first so the target is on the list).
   const jumpTo = (id, block = 'center') => { setSearch(''); setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block }); }, 50); };
   const pendingRows = [
-    { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
-      chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); goToArea(g.key); } })) },
+    areaMode === 'all'
+      ? { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasAllHow'),
+        n: areasLeft.length, chips: areasLeft.length ? [{ key: 'all', label: T('pendingAreasAllChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] }
+      : { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
+        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); goToArea(g.key); } })) },
     { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
       chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
     { key: 'notes', title: T('pendingNotes', { n: tasksLeft.length }), how: T('pendingNotesHow'),
@@ -566,7 +621,7 @@ export default function SharedInventoryView({ token }) {
     { key: 'video', title: T('pendingVideo'), how: T('pendingVideoHow'),
       chips: videoDone ? [] : [{ key: 'video', label: T('pendingVideoChip'), onClick: () => jumpTo('uinv-video', 'start') }] },
   ].filter(r => r.chips.length);
-  const pendingTotal = pendingRows.reduce((n, r) => n + r.chips.length, 0);
+  const pendingTotal = pendingRows.reduce((n, r) => n + (r.n !== undefined ? r.n : r.chips.length), 0);
   const goToPending = () => { const el = document.getElementById('uinv-todo'); if (el) el.scrollIntoView({ block: 'start' }); };
   const goToFinish = () => { const el = document.querySelector('.uinv-done'); if (el) el.scrollIntoView({ block: 'center' }); };
 
@@ -735,6 +790,13 @@ export default function SharedInventoryView({ token }) {
           <LastCheckLine lang={lang} lastCheck={lastCheck} />
           <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredItems.length} total={items.length} hint={T('reqHintShared')} />
           <button type="button" className="uinv-btn uinv-btn-sm uinv-help-link" onClick={() => openHelp(['count', 'problem'])}>{T('helpListLink')}</button>
+          {!needle && (
+            <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={openHelp}
+              isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
+              onGo={key => { setSearch(''); goToArea(key); }} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
+              onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
+              onProblem={problemArea} problemOf={problemOf} />
+          )}
           {visible.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('noMatches')}</p>}
           {/* A search opens every area that has a match, whatever was folded. */}
           <ItemList items={visible} lang={lang} folding={folding} forceOpen={!!needle} busy={busy} expectedLabel={T('expected')}
@@ -752,8 +814,17 @@ export default function SharedInventoryView({ token }) {
                 const who = (full.items.find(it => it.checkedBy) || {}).checkedBy || '';
                 return (
                   <div className="uinv-area-foot uinv-ack uinv-ack-ok">
-                    <span>{T('areaDone', { who })}</span>
-                    <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => confirmItems(full.items.map(it => ({ it })), true)}>{T('taskUndo')}</button>
+                    <span>{T('areaDone', { who })}{problemOf(g.key) ? <span className="uinv-area-problem-note">{T('areaProblemShow', { note: problemOf(g.key) })}</span> : null}</span>
+                    <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => undoArea(full)}>{T('taskUndo')}</button>
+                  </div>
+                );
+              }
+              // The owner wants all areas confirmed at once: no button here.
+              if (areaMode === 'all') {
+                return (
+                  <div className="uinv-area-foot">
+                    <span className="uinv-meta uinv-area-how">{T('areaAllFoot')}</span>
+                    <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => { const el = document.getElementById('uinv-area-check'); if (el) el.scrollIntoView({ block: 'start' }); }}>{T('areaAllGo')}</button>
                   </div>
                 );
               }
@@ -772,6 +843,7 @@ export default function SharedInventoryView({ token }) {
                   )}
                   <button type="button" className={`uinv-btn ${issue ? 'uinv-btn-warn' : 'uinv-btn-ok'}`} disabled={busy} title={T('areaAllGoodAria', { area: g.label })}
                     onClick={() => allGood(g)}>{T(issue ? 'areaIssueBtn' : 'areaAllGood')}</button>
+                  <AreaProblem lang={lang} busy={busy} areaLabel={g.label} onSave={n => problemArea(full, n)} />
                 </div>
               );
             })}
