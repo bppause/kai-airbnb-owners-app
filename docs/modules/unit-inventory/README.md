@@ -315,6 +315,14 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Only what's required, by default.** The cleaning service's page
+  opens on what's required: the two views read "★ Lo obligatorio (n)"
+  and "📋 Todo el inventario (n)", with a line saying the whole
+  inventory is only needed to report something missing or damaged. With
+  nothing marked ★, the whole list is folded away behind "📋 Ver todo el
+  inventario (n)" (and "Ocultar el inventario" puts it back); the areas
+  are confirmed from the checklist, and going to an area from there
+  unfolds the list. A search always looks through everything.
 - **Areas: checklist, comments, and the owner's choices.** Above the
   cleaning service's list, "🧾 Áreas revisadas: 2 de 7" (with a bar)
   lists the areas still to confirm. How they're confirmed is the owner's
@@ -337,7 +345,11 @@ unnoticed.
   "🧾 Comentarios por área" (problems in red), and the completion email
   lists them. The owner's "🧾 Áreas que se revisan en cada visita: n de
   m" panel holds the mode and a Sí/No switch per area, with "Todas: Sí /
-  Todas: No" (`/areas/confirm` takes `areas: [...]`). Sections with
+  Todas: No" (`/areas/confirm` takes `areas: [...]`), and "Solo áreas
+  con ★" to require just the areas that have ★ items (their ★ count shows
+  beside each name). The ★ view lists only areas with ★ items; areas to
+  confirm that have none are confirmed from the checklist, and tapping
+  one there switches to "Todos" to show its items. Sections with
   nothing to check — no required areas, no ★ items, no working checks —
   don't show.
 - **Cleaning staff across owners, WhatsApp first.** The owner adds each
@@ -434,9 +446,10 @@ unnoticed.
   revisada (con faltantes o daños)" (counts as typed). Either confirms
   every item of the area at once (items already confirmed keep their
   count); an area counts as checked when all its items are. The ★ view
-  (the default when the owner has flagged items) shows only ★ items; an
-  area to check that has none is still listed — its heading, a note
-  saying so and the button, no items. Beside the button, a switch "☐ Ver
+  (the default when the owner has flagged items) shows only ★ items and
+  only the areas that have them; an area to check with no ★ items is
+  confirmed from the "🧾 Áreas" checklist above the list. Beside the
+  button, a switch "☐ Ver
   todos los artículos (n)" — off by default, per area, not remembered —
   lists every item of that area in the ★ view, so the cleaner can see
   everything that should be there before confirming. Areas the owner let
