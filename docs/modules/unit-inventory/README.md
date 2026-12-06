@@ -315,9 +315,44 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Areas: checklist, comments, and the owner's choices.** Above the
+  cleaning service's list, "🧾 Áreas revisadas: 2 de 7" (with a bar)
+  lists the areas still to confirm. How they're confirmed is the owner's
+  choice per unit (`unit_inventory_settings.area_mode`, `POST
+  /units/:listingId/settings`):
+  - **Por área** (`each`, the default): each pending area has "✓ Todo
+    bien" and "✗ Hay un problema" right there (and at the end of the area
+    in the list). A problem needs a comment ("¿Qué pasa en esta área?");
+    either confirms all the area's items and the checklist stays put.
+    Checked areas fold under "Ver revisadas (n)", with who, the problem
+    ("✗ Problema: …") and "Deshacer". The problems are kept on the phone
+    and sent with the completed count (`areaNotes`, saved as
+    `unit_inventory_checks.area_notes`).
+  - **General** (`all`): the areas show as chips with one "✓ Revisé
+    todas las áreas" (confirming every area's items at once) and one
+    "Comentarios sobre el apartamento" box, sent as `areasNote`
+    (`unit_inventory_checks.areas_note`). Each area's end points up to
+    it, and "Lo que te falta" offers "🧾 Confirmar todas las áreas".
+  The checkout report shows "💬 Comentario sobre el apartamento" and
+  "🧾 Comentarios por área" (problems in red), and the completion email
+  lists them. The owner's "🧾 Áreas que se revisan en cada visita: n de
+  m" panel holds the mode and a Sí/No switch per area, with "Todas: Sí /
+  Todas: No" (`/areas/confirm` takes `areas: [...]`). Sections with
+  nothing to check — no required areas, no ★ items, no working checks —
+  don't show.
 - **Cleaning staff across owners, WhatsApp first.** The owner adds each
-  person with their WhatsApp number (unless they tick "No usa WhatsApp
-  (solo enlace)"); numbers are kept as digits with the country code (a
+  person with their WhatsApp number — required: the invitation and
+  reminders go there. While it is typed, the form checks it (`GET
+  /units/:listingId/people/lookup`) and says whether it's a new number,
+  a bad one, already on this unit's list (then it won't save), or a
+  person who already exists — with their name and whether they've
+  completed registration or still need a reminder (and when they were
+  last invited). After saving, the message says the same: invite a new
+  person, remind one who exists but hasn't registered, or just let a
+  registered one know the unit is now on their list. A person who exists
+  and was invited by another owner shows "📲 Ya recibió una invitación …
+  · aún no se registra: envíale un recordatorio" and gets "🔔 Recordarle
+  por WhatsApp" straight away. Numbers are kept as digits with the country code (a
   10-digit number typed without "+" takes the owner's country code).
   The same number added by any owner is the same cleaner
   (`unit_inventory_cleaners`; each unit's person row points to it with
@@ -587,6 +622,7 @@ is missing. That file is generated from the inventory section of
 | `unit_inventory_damages` | Damage reports: description, area / item / spot, photos (JPEG data URLs), who and when, the completed count they belong to (`check_id`), `open` or `resolved`, and how the owner closed it (`resolution`, `owner_reply`; read without them on a database not yet updated). A missing table reads as no damage; only reporting fails. |
 | `unit_inventory_proposals` | Items proposed through the share link: `pending`, `approved` (with the `item_id` created) or `rejected`. Decided rows are kept. A missing table reads as no proposals; only proposing fails. |
 | `unit_inventory_area_rules` | Areas the owner let off confirming at each visit (`confirm_required` false), by listing and bilingual area name. No row means required. A missing table means every area is required. |
+| `unit_inventory_settings` | Per-unit settings: `area_mode` (`each` by area, or `all` general). No row means `each`. |
 | `unit_inventory_cleaners` | A cleaning-service person across owners, by WhatsApp number (`phone`, digits with country code, unique): name, `email`, `token` of their "Mis apartamentos" page, `registered_at`, `last_seen_at`. `unit_inventory_people.cleaner_id` links each unit's person to them; `invited_at` notes the last WhatsApp invitation and `owner_reminded_at` the last reminder to the owner. |
 | `unit_inventory_links` | One share link per unit: token, whether it is enabled, and when it was last opened (`last_opened_at`, `last_opened_name`). Kept off `listings` because listing rows are returned to every signed-in user. |
 
@@ -601,13 +637,15 @@ Mounted at `/api/m/unit-inventory`.
 | `POST /units/:listingId/videos/:videoId/keep` | owner | `{ keep: true\|false }`: keep a completed count's video as evidence (never recycled) or release it |
 | `GET …/items/:itemId/photos?first=1` | owner / share link | Only the item's primary (first) photo, for its thumbnail |
 | `POST /units/:listingId/areas/rename` | owner | `{ fromEn, fromEs, toEn, toEs }`: every item in that area moves to the new name (merging with an area of that name) → `{ changed }` |
-| `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
+| `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }` or `{ areas: [{ areaEn, areaEs }], required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
+| `GET /units/:listingId/people/lookup?ownerUid=&phone=` | owner | What's known about a WhatsApp number being added: `{ valid, exists, name, registered, invitedAt, inThisUnit }` |
+| `POST /units/:listingId/settings` | owner | `{ areaMode: 'each' \| 'all' }`: areas confirmed by area (todo bien / hay un problema, with comments) or in general (one button, one comment) → `{ settings }`; 503 without the table |
 | `POST /shared/:token/register` | link holder (a person added by WhatsApp) | `{ name, phone, email? }`: registers once → `{ hubToken, name, phone, email }`; 409 when already registered or the number is someone else's |
 | `POST /cleaner/:token/profile` | the registered cleaner | `{ name, phone, email? }`: changes their details (copied to each owner's list) → `{ cleaner }` |
 | `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
 | `POST /units/:listingId/items/move` | owner | `{ itemIds, toEn, toEs }`: moves those items to that area (existing or new) → `{ changed }` |
 | `PUT /items/:id` | owner | Edit an item's area, description, owner note |
-| `POST /units/:listingId/people` | owner | `{ name, phone? }`: a person with their own link → `{ person }` (with `token`). 503 without the table |
+| `POST /units/:listingId/people` | owner | `{ name, phone }` (WhatsApp required): a person with their own link → `{ person, existing }` — `existing` is `{ name, registered }` when that number already belonged to someone, else null. 503 without the table |
 | `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate\|invited\|reset_registration, name?, phone? }` → `{ person }` (`invited`: the owner tapped the WhatsApp invitation; `reset_registration`: the cleaner registers again) |
 | `POST /units/:listingId/tasks` | owner | `{ text, itemId?, lang }`: a note for the next visit (translated) → `{ task }` |
 | `POST /tasks/:id` | owner | `{ action: archive\|reopen\|delete }` → `{ task }` (null when deleted) |

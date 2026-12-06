@@ -266,6 +266,8 @@ const checkFromDb = (r) => ({
   // The working checks answered at this count: [{ id, labelEn, labelEs, status, note, by }].
   functionResults: Array.isArray(r.function_results) ? r.function_results : [],
   functionsFailed: r.functions_failed || 0,
+  areasNote: r.areas_note || '',
+  areaNotes: Array.isArray(r.area_notes) ? r.area_notes : [],
   createdAt: r.created_at,
 });
 
@@ -329,6 +331,9 @@ const personFromDb = (r, cleaner = null) => ({
   invitedAt: r.invited_at || null,
   whatsapp: !!r.cleaner_id,
   registeredAt: (cleaner && cleaner.registered_at) || null,
+  // The latest WhatsApp invitation any owner sent them (so a reminder,
+  // not a first invitation, is offered).
+  cleanerInvitedAt: (cleaner && cleaner.lastInvitedAt) || null,
 });
 
 // A WhatsApp number as digits with the country code ("+57 300 123 4567"
@@ -752,7 +757,7 @@ module.exports = function createUnitInventoryRouter(deps) {
   // damage reported and the proof photos taken during the visit. Through
   // the share link, a flagged item without a proof photo stops it.
   // Returns { check, changed } or { error, status } / { supabaseError }.
-  const completeCount = async ({ listing, updates, actorType, actorName, actorUid, req, lang }) => {
+  const completeCount = async ({ listing, updates, actorType, actorName, actorUid, req, lang, areasNote = '', areaNotes = [] }) => {
     // The video first, before anything is written: the cleaning service
     // can't complete a count without one from this visit. (The owner's
     // own count asks for none.) Item photos are optional.
@@ -873,7 +878,15 @@ module.exports = function createUnitInventoryRouter(deps) {
       ...(functionResults.length ? { function_results: functionResults, functions_failed: functionsFailed } : {}),
     };
     let saved = full;
-    let { error: cErr } = await supabase.from('unit_inventory_checks').insert(full);
+    let cErr = null;
+    // The comments on the apartment or its areas (newer columns) go too;
+    // without the columns, the rest is still saved.
+    if (areasNote || areaNotes.length) {
+      saved = { ...full, ...(areasNote ? { areas_note: areasNote } : {}), ...(areaNotes.length ? { area_notes: areaNotes } : {}) };
+      ({ error: cErr } = await supabase.from('unit_inventory_checks').insert(saved));
+      if (cErr) saved = full;
+    }
+    if (!(areasNote || areaNotes.length) || cErr) ({ error: cErr } = await supabase.from('unit_inventory_checks').insert(full));
     if (cErr && (results.length || damages.length || taken.length || filmed.length || functionResults.length)) {
       saved = row;
       ({ error: cErr } = await supabase.from('unit_inventory_checks').insert(row));
@@ -1033,6 +1046,9 @@ module.exports = function createUnitInventoryRouter(deps) {
         `${check.actor_name} (servicio de limpieza) completó el inventario de salida del apartamento ${listing.apt}.`,
         parts,
         ...(off.length ? ['Artículos con diferencia:', ...off.slice(0, 40).map(r => `• ${r.nameEs || r.nameEn}: esperado ${r.baseline}, contado ${r.count}${r.note ? ` — ${r.note}` : ''}`)] : []),
+        ...(check.areas_note ? [`Comentario sobre el apartamento: “${check.areas_note}”`] : []),
+        ...((check.area_notes || []).some(a => a.status === 'issue') ? ['Áreas con problemas:', ...check.area_notes.filter(a => a.status === 'issue').map(a => `• ${a.areaEs || a.areaEn}: ${a.note}`)] : []),
+        ...((check.area_notes || []).some(a => a.status !== 'issue' && a.note) ? ['Comentarios por área:', ...check.area_notes.filter(a => a.status !== 'issue' && a.note).map(a => `• ${a.areaEs || a.areaEn}: ${a.note}`)] : []),
         ...(tasksDone.length ? ['Tus pendientes hechos:', ...tasksDone.map(t => `• ${t.text}${t.done_note ? ` — ${t.done_note}` : ''} (${t.done_by})`)] : []),
         ...(tasksBlocked.length ? ['Tus pendientes que no se pudieron hacer:', ...tasksBlocked.map(t => `• ${t.text} — ${t.done_note} (${t.done_by})`)] : []),
         ...(tasksOpen.length ? [`Pendientes sin hacer: ${tasksOpen.length}`] : []),
@@ -1136,6 +1152,14 @@ module.exports = function createUnitInventoryRouter(deps) {
     } : null;
   };
 
+  // The unit's settings ({ areaMode }); null when the table isn't there
+  // yet (then areas are confirmed one by one).
+  const loadSettings = async (listingId) => {
+    const { data, error } = await supabase.from('unit_inventory_settings').select('*').eq('listing_id', listingId).maybeSingle();
+    if (error) return null;
+    return { areaMode: data && data.area_mode === 'all' ? 'all' : 'each' };
+  };
+
   // The areas the owner let off confirming: [{ area_en, area_es }]; null
   // when the table isn't there yet (then every area is asked for).
   const loadAreaExemptions = async (listingId) => {
@@ -1180,7 +1204,7 @@ module.exports = function createUnitInventoryRouter(deps) {
     const now = new Date().toISOString();
     const row = { id: 'ucl_' + uuidv4().slice(0, 12), phone, name: name || '', token: newToken(), created_at: now, updated_at: now };
     const ins = await supabase.from('unit_inventory_cleaners').insert(row);
-    if (!ins.error) return row;
+    if (!ins.error) return { ...row, created: true };
     ({ data } = await find());   // added at the same moment by someone else
     return data || null;
   };
@@ -1233,7 +1257,30 @@ module.exports = function createUnitInventoryRouter(deps) {
     const ids = [...new Set((people || []).map(p => p.cleaner_id).filter(Boolean))];
     if (!ids.length) return new Map();
     const { data, error } = await supabase.from('unit_inventory_cleaners').select('*').in('id', ids);
-    return new Map((error ? [] : (data || [])).map(c => [c.id, c]));
+    const map = new Map((error ? [] : (data || [])).map(c => [c.id, { ...c }]));
+    // When any owner last invited each of them by WhatsApp.
+    const { data: inv } = await supabase.from('unit_inventory_people').select('cleaner_id, invited_at').in('cleaner_id', ids);
+    for (const r of inv || []) {
+      const c = map.get(r.cleaner_id);
+      if (c && r.invited_at && (!c.lastInvitedAt || r.invited_at > c.lastInvitedAt)) c.lastInvitedAt = r.invited_at;
+    }
+    return map;
+  };
+  // What the owner adding someone should know about this WhatsApp number:
+  // whether it is valid, already on this unit's list, and whether that
+  // person already exists (added by someone) and has registered.
+  const lookupPhone = async (raw, ownerUid, listingId) => {
+    const digits = normalizePhone(raw, await ownerCountryCode(ownerUid));
+    if (!digits) return { valid: false };
+    const { data: c, error } = await supabase.from('unit_inventory_cleaners').select('*').eq('phone', digits).maybeSingle();
+    if (error || !c) return { valid: true, phone: digits, exists: false };
+    const people = (await loadPeople(listingId)) || [];
+    const here = people.find(p => p.cleaner_id === c.id && p.enabled);
+    const full = (await cleanersFor([{ cleaner_id: c.id }])).get(c.id) || c;
+    return {
+      valid: true, phone: digits, exists: true, name: c.name || '', registered: !!c.registered_at,
+      invitedAt: full.lastInvitedAt || null, inThisUnit: here ? here.name : '',
+    };
   };
 
   // ── Owner ────────────────────────────────────────────────────────────
@@ -1256,11 +1303,23 @@ module.exports = function createUnitInventoryRouter(deps) {
       functionChecks: await (async (fs) => (fs ? functionsForScreen(listing.id, fs) : null))(await loadFunctions(listing.id)),
       // The cleaning service's people and their links; null without the table.
       people: await (async (ps) => { if (!ps) return null; await linkExistingPeople(ps, listing.owner_uid); const cs = await cleanersFor(ps); return ps.map(p => personFromDb(p, cs.get(p.cleaner_id))); })(await loadPeople(listing.id)),
+      // How the areas are confirmed ({ areaMode }); null without the table.
+      settings: await loadSettings(listing.id),
       // Areas let off confirming at every visit; null without the table.
       areasExempt: ((xs) => (xs ? xs.map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })) : null))(await loadAreaExemptions(listing.id)),
       // Notes for the next visit, open and answered (not archived); null without the table.
       tasks: ((ts) => (ts ? ts.map(taskFromDb) : null))(await loadTasks(listing.id, ['open', 'done', 'blocked'])),
     });
+  });
+
+  // GET /units/:listingId/people/lookup?ownerUid=&phone= — while the
+  // owner types a WhatsApp number: { valid, exists, name, registered,
+  // invitedAt, inThisUnit }. Only an owner of the unit may ask.
+  router.get('/units/:listingId/people/lookup', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const listing = await requireOwnedUnit(res, req.params.listingId, req.query.ownerUid);
+    if (!listing) return;
+    res.json(await lookupPhone(text(req.query.phone, MAX_PHONE), req.query.ownerUid, listing.id));
   });
 
   // POST /units/:listingId/people — body: { ownerUid, actorName, name,
@@ -1281,11 +1340,12 @@ module.exports = function createUnitInventoryRouter(deps) {
       id: 'uip_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       name, phone: text(req.body?.phone, MAX_PHONE), token: newToken(), enabled: true, created_at: now, updated_at: now,
     };
-    // Their WhatsApp number makes them the same cleaner across units
-    // and owners.
+    // Their WhatsApp number (required: invitations and reminders go
+    // there) makes them the same cleaner across units and owners.
     let cleaner = null;
-    const digits = row.phone ? normalizePhone(row.phone, await ownerCountryCode(ownerUid)) : '';
-    if (row.phone && !digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
+    if (!row.phone) return res.status(400).json({ error: 'Write the person\'s WhatsApp number: the invitation and reminders go there.' });
+    const digits = normalizePhone(row.phone, await ownerCountryCode(ownerUid));
+    if (!digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
     if (digits) {
       cleaner = await cleanerForPhone(digits, name);
       if (cleaner) {
@@ -1296,7 +1356,12 @@ module.exports = function createUnitInventoryRouter(deps) {
     const { error } = await supabase.from('unit_inventory_people').insert(row);
     if (error) return sendSupabaseError(res, error);
     await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_add', actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { name } });
-    res.json({ person: personFromDb(row, cleaner) });
+    // An existing cleaner: say so, and whether they've registered.
+    const full = cleaner && !cleaner.created ? (await cleanersFor([row])).get(cleaner.id) : cleaner;
+    res.json({
+      person: personFromDb(row, full),
+      existing: cleaner && !cleaner.created ? { name: cleaner.name || '', registered: !!cleaner.registered_at } : null,
+    });
   });
 
   // POST /people/:id — body: { ownerUid, actorName, action: 'update' |
@@ -1407,24 +1472,48 @@ module.exports = function createUnitInventoryRouter(deps) {
     const { ownerUid, actorName } = req.body || {};
     const listing = await requireOwnedUnit(res, req.params.listingId, ownerUid);
     if (!listing) return;
-    const area = { area_en: text(req.body?.areaEn, MAX_AREA), area_es: text(req.body?.areaEs, MAX_AREA) };
+    // One area ({ areaEn, areaEs }) or several at once (`areas`: the
+    // owner's "Todas sí / Todas no").
+    const list = (Array.isArray(req.body?.areas) ? req.body.areas.slice(0, 200) : [{ areaEn: req.body?.areaEn, areaEs: req.body?.areaEs }])
+      .map(a => ({ area_en: text(a && a.areaEn, MAX_AREA), area_es: text(a && a.areaEs, MAX_AREA) }));
     const required = req.body?.required !== false;
     if ((await loadAreaExemptions(listing.id)) === null) return res.status(503).json({ error: 'Choosing areas needs the latest database update: run supabase/unit_inventory.sql in the Supabase SQL Editor.' });
-    const { error: dErr } = await supabase.from('unit_inventory_area_rules').delete()
-      .eq('listing_id', listing.id).eq('area_en', area.area_en).eq('area_es', area.area_es);
-    if (dErr) return sendSupabaseError(res, dErr);
-    if (!required) {
-      const { error } = await supabase.from('unit_inventory_area_rules').insert({
-        listing_id: listing.id, community_id: listing.community_id || 'kai', ...area, confirm_required: false, updated_at: new Date().toISOString(),
-      });
-      if (error) return sendSupabaseError(res, error);
+    for (const area of list) {
+      const { error: dErr } = await supabase.from('unit_inventory_area_rules').delete()
+        .eq('listing_id', listing.id).eq('area_en', area.area_en).eq('area_es', area.area_es);
+      if (dErr) return sendSupabaseError(res, dErr);
+      if (!required) {
+        const { error } = await supabase.from('unit_inventory_area_rules').insert({
+          listing_id: listing.id, community_id: listing.community_id || 'kai', ...area, confirm_required: false, updated_at: new Date().toISOString(),
+        });
+        if (error) return sendSupabaseError(res, error);
+      }
     }
     await auditLog({
       entity: 'unit_inventory', entityId: listing.id, action: required ? 'area_confirm_on' : 'area_confirm_off',
-      actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { areaEn: area.area_en, areaEs: area.area_es },
+      actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner',
+      after: list.length === 1 ? { areaEn: list[0].area_en, areaEs: list[0].area_es } : { areas: list.length },
     });
     const xs = (await loadAreaExemptions(listing.id)) || [];
     res.json({ areasExempt: xs.map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })) });
+  });
+
+  // POST /units/:listingId/settings — body: { ownerUid, actorName,
+  // areaMode: 'each' | 'all' }. How the cleaning service confirms the
+  // areas: one by one, or all at once with a comment. → { settings }.
+  router.post('/units/:listingId/settings', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const { ownerUid, actorName } = req.body || {};
+    const listing = await requireOwnedUnit(res, req.params.listingId, ownerUid);
+    if (!listing) return;
+    if ((await loadSettings(listing.id)) === null) return res.status(503).json({ error: 'This needs the latest database update: run supabase/unit_inventory.sql in the Supabase SQL Editor.' });
+    const areaMode = req.body?.areaMode === 'all' ? 'all' : 'each';
+    const { error } = await supabase.from('unit_inventory_settings').upsert({
+      listing_id: listing.id, community_id: listing.community_id || 'kai', area_mode: areaMode, updated_at: new Date().toISOString(),
+    }, { onConflict: 'listing_id' });
+    if (error) return sendSupabaseError(res, error);
+    await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'area_mode', actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { areaMode } });
+    res.json({ settings: { areaMode } });
   });
 
   // POST /units/:listingId/tasks — body: { ownerUid, actorName, text,
@@ -2398,6 +2487,8 @@ module.exports = function createUnitInventoryRouter(deps) {
       suggestEnabled: translateEnabled(),
       // Confirmations of ★ items made since then belong to this visit.
       ackSince: ackSince(await loadLastCheck(listing.id)),
+      // How the areas are confirmed: one by one ('each') or all at once ('all').
+      areaMode: ((st) => (st ? st.areaMode : 'each'))(await loadSettings(listing.id)),
       // Areas that don't have to be confirmed (every other one does).
       areasExempt: ((await loadAreaExemptions(listing.id)) || []).map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })),
       // Whose link this is (their name is used for everything they do).
@@ -2632,7 +2723,11 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!listing) return;
     const result = await completeCount({
       listing, updates: req.body?.updates, req, actorType: 'cleaner', lang: req.body?.lang,
-      actorName: cleanerName(req, listing), actorUid: '',
+      actorName: cleanerName(req, listing), actorUid: '', areasNote: text(req.body?.areasNote, 1000),
+      // Per area: "todo bien" or "hay un problema", with a comment.
+      areaNotes: (Array.isArray(req.body?.areaNotes) ? req.body.areaNotes.slice(0, 200) : [])
+        .map(a => ({ areaEn: text(a && a.areaEn, MAX_AREA), areaEs: text(a && a.areaEs, MAX_AREA), status: a && a.status === 'issue' ? 'issue' : 'ok', note: text(a && a.note, 500) }))
+        .filter(a => a.status === 'issue' || a.note),
     });
     if (result.supabaseError) return sendSupabaseError(res, result.supabaseError);
     // A refusal for missing proof photos says which items, so the page can take the person to them.

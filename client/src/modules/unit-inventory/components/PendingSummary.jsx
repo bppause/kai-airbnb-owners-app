@@ -15,7 +15,8 @@ const SHOW = 4;
 export function PendingSummary({ lang, rows, onFinish, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const [expanded, setExpanded] = useState({});
-  const total = rows.reduce((n, r) => n + r.chips.length, 0);
+  // A row may count more than its buttons (`n`: all areas, one button).
+  const total = rows.reduce((n, r) => n + (r.n !== undefined ? r.n : r.chips.length), 0);
   if (!total) {
     return (
       <div className="uinv-box uinv-todo uinv-todo-none uinv-has-tip" id="uinv-todo">

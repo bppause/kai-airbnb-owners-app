@@ -30,6 +30,7 @@ import CheckoutReports from "./Reports";
 import { HistoryList } from "./History";
 import { FunctionCheckEditor } from "./FunctionChecks";
 import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox, LastOpenedLine, notRegistered } from "./OwnerService";
+import { AreaRules } from "./AreaChecklist";
 import { itemsFromCsv } from "../csv";
 import { UINV_CSS } from "../styles";
 
@@ -70,6 +71,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   // Areas let off being confirmed at every visit (every other one must
   // be); null when the database doesn't have the choice yet.
   const [areasExempt, setAreasExempt] = useState([]);
+  // { areaMode: 'each' | 'all' }; null on a database without the table.
+  const [settings, setSettings] = useState(null);
   // Counts and notes as typed, keyed by item id, until saved.
   const [draft, setDraft] = useState({});
   const [tab, setTab] = useState(initialTab || 'items');
@@ -111,6 +114,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     setPeople(d.people === undefined ? [] : d.people);
     setTasks(d.tasks === undefined ? [] : d.tasks);
     setAreasExempt(d.areasExempt === undefined ? [] : d.areasExempt);
+    setSettings(d.settings || null);
     folding.decide((d.items || []).length);
   };
   useEffect(() => {
@@ -322,10 +326,19 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     catch (e) { setMsg({ err: true, text: e?.message || String(e) }); return false; }
     finally { setBusy(false); }
   };
-  const addPerson = ({ name, phone }) => ownerCall(async () => {
-    const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
-    setPeople(prev => [...(prev || []), d.person]);
-  }, T('personSaved'));
+  // After adding: whether that WhatsApp already belonged to someone, and
+  // if they still need to register (then a reminder is the next step).
+  const addPerson = async ({ name, phone }) => {
+    let said = T('addedNew');
+    const ok = await ownerCall(async () => {
+      const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
+      setPeople(prev => [...(prev || []), d.person]);
+      if (d.existing) said = T(d.existing.registered ? 'addedRegistered' : 'addedPending', { name: d.existing.name || d.person.name });
+    });
+    if (ok) setMsg({ text: said });
+    return ok;
+  };
+  const lookupPhone = (phone) => api.get(`${unitBase}/people/lookup?ownerUid=${encodeURIComponent(who.ownerUid)}&phone=${encodeURIComponent(phone)}`);
   // The owner tapped "send by WhatsApp": noted quietly (no message).
   const personInvited = (person) => {
     api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action: 'invited' })
@@ -392,6 +405,16 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     add: async (s, data) => { const d = await api.post(fnPhotoUrl(s), { ...who, photo: data }); setFnPhotoCount(s, d.photoCount); return d; },
     remove: async (s, photo) => { const d = await api.del(`${fnPhotoUrl(s)}/${encodeURIComponent(photo.id)}`, { ownerUid: user.uid }); setFnPhotoCount(s, d.photoCount); return d; },
   };
+  // How the cleaning service confirms the areas: one by one or all at once.
+  const setAreaMode = (areaMode) => ownerCall(async () => {
+    const d = await api.post(`${unitBase}/settings`, { ...who, areaMode });
+    setSettings(d.settings);
+  }, T('areaModeSaved', { how: T(areaMode === 'all' ? 'areaModeAll' : 'areaModeEach') }));
+  // Several areas at once (the owner's area panel and "Todas: Sí / No").
+  const setAreasConfirm = (groups, required) => (groups.length ? ownerCall(async () => {
+    const d = await api.post(`${unitBase}/areas/confirm`, { ...who, areas: groups.map(g => ({ areaEn: g.areaEn, areaEs: g.areaEs })), required });
+    setAreasExempt(d.areasExempt || []);
+  }, T('areaRulesSaved', { n: groups.length })) : Promise.resolve(true));
   // Whether the cleaning service must confirm an area at every visit.
   const setAreaConfirm = (group, required) => ownerCall(async () => {
     const d = await api.post(`${unitBase}/areas/confirm`, { ...who, areaEn: group.areaEn, areaEs: group.areaEs, required });
@@ -691,7 +714,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               {people === null
                 ? <p className="uinv-help" style={{ marginTop: 10 }}>{T('peopleNeedsUpdate')}</p>
                 : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
-                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} />}
+                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} onLookup={lookupPhone} />}
             </div>
 
             <div className="uinv-row" style={{ marginBottom: 10 }}>
@@ -818,6 +841,11 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 <DiffSummary lang={lang} total={list.length} tally={tally} onlyChanged={onlyChanged} onToggle={() => setOnlyChanged(v => !v)} />
                 <LastCheckLine lang={lang} lastCheck={lastCheck} />
                 <LastOpenedLine lang={lang} link={link} people={people} lastCheck={lastCheck} />
+                {areasExempt !== null && (
+                  <AreaRules lang={lang} groups={groupByArea(list, lang)} busy={busy} onSet={setAreasConfirm}
+                    mode={settings ? settings.areaMode : null} onMode={setAreaMode}
+                    isRequired={g => !areasExempt.some(x => (x.areaEn || '') === (g.areaEn || '') && (x.areaEs || '') === (g.areaEs || ''))} />
+                )}
                 {requiredCount > 0
                   ? <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredCount} total={list.length} hint={T('reqHintOwner')} />
                   : <p className="uinv-help" style={{ marginTop: 10 }}>{T('reqHintOwner')}</p>}
