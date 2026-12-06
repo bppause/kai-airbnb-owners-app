@@ -122,7 +122,10 @@ export default function SharedInventoryView({ token }) {
   const hydrated = useRef(false);
 
   const load = async () => {
-    const d = await api.get(base);
+    // The name typed on this phone goes along, so the owner sees who
+    // last opened the checklist through the general link.
+    const savedName = readStored(NAME_KEY);
+    const d = await api.get(savedName ? `${base}?name=${encodeURIComponent(savedName)}` : base);
     const items = d.items || [];
     setState({ kind: 'ready', unit: d.unit || {}, items, lastCheck: d.lastCheck || null, proposals: d.proposals || [], damages: d.damages || [],
       // Whether the server takes item photos (optional), and how many each

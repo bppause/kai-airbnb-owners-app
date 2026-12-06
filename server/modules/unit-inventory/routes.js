@@ -1106,9 +1106,14 @@ module.exports = function createUnitInventoryRouter(deps) {
   };
 
   const loadLink = async (listingId) => {
+    // '*': when it was last opened is read only if those columns exist
+    // (added later; without them the link reads as before).
     const { data } = await supabase.from('unit_inventory_links')
-      .select('token, enabled, updated_at').eq('listing_id', listingId).maybeSingle();
-    return data ? { token: data.token, enabled: !!data.enabled, updatedAt: data.updated_at } : null;
+      .select('*').eq('listing_id', listingId).maybeSingle();
+    return data ? {
+      token: data.token, enabled: !!data.enabled, updatedAt: data.updated_at,
+      lastOpenedAt: data.last_opened_at || null, lastOpenedName: data.last_opened_name || '',
+    } : null;
   };
 
   // The areas the owner let off confirming: [{ area_en, area_es }]; null
@@ -2155,9 +2160,16 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!requireSupabaseEnv(res)) return;
     const listing = await unitForToken(res, req.params.token);
     if (!listing) return;
-    // When the owner last saw this person use their link. Best effort.
+    // When the checklist was last opened, for the owner: this person's
+    // own link, or the unit's general link (with the name typed on that
+    // phone, if any). Best effort.
     if (listing.person) {
       supabase.from('unit_inventory_people').update({ last_seen_at: new Date().toISOString() }).eq('id', listing.person.id)
+        .then(() => {}, () => {});
+    } else {
+      supabase.from('unit_inventory_links')
+        .update({ last_opened_at: new Date().toISOString(), last_opened_name: text(req.query.name, MAX_ACTOR) })
+        .eq('listing_id', listing.id)
         .then(() => {}, () => {});
     }
     const { data, error } = await loadItems(listing.id);

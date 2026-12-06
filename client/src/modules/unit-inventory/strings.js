@@ -376,7 +376,19 @@ const STR = {
   personEnable:     { es: 'Activar', en: 'Switch on' },
   personNewLink:    { es: 'Nuevo enlace', en: 'New link' },
   personOff:        { es: 'Desactivado: su enlace no funciona', en: 'Switched off: their link doesn’t work' },
-  personSeen:       { es: 'Último uso: {when}', en: 'Last used: {when}' },
+  personSeen:       { es: 'Abrió el checklist {ago} ({when})', en: 'Opened the checklist {ago} ({when})' },
+  openedLast:       { es: '👀 Checklist abierto por última vez por {who}: {ago} ({when})', en: '👀 Checklist last opened by {who}: {ago} ({when})' },
+  openedNever:      { es: '👀 Nadie ha abierto el checklist todavía.', en: '👀 No one has opened the checklist yet.' },
+  openedNotDone:    { es: 'Todavía no se ha completado el conteo después de eso.', en: 'No count has been completed since.' },
+  openedSomeone:    { es: 'alguien (enlace general)', en: 'someone (general link)' },
+  openedGeneral:    { es: '{name} (enlace general)', en: '{name} (general link)' },
+  openedEach:       { es: 'Ver cada persona', en: 'See each person' },
+  openedEachNever:  { es: 'nunca', en: 'never' },
+  linkLastOpened:   { es: 'Abierto por última vez {ago} ({when}){who}', en: 'Last opened {ago} ({when}){who}' },
+  agoNow:           { es: 'hace un momento', en: 'just now' },
+  agoMin:           { es: 'hace {n} min', en: '{n} min ago' },
+  agoHour:          { es: 'hace {n} h', en: '{n} h ago' },
+  agoDay:           { es: 'hace {n} día(s)', en: '{n} day(s) ago' },
   personNeverSeen:  { es: 'Aún no ha abierto su enlace', en: 'Hasn’t opened their link yet' },
   personOffConfirm: { es: '¿Desactivar el enlace de {name}? Dejará de funcionar hasta que lo actives de nuevo.', en: 'Switch off {name}’s link? It stops working until you switch it on again.' },
   personNewLinkConfirm:{ es: '¿Darle a {name} un enlace nuevo? El anterior deja de funcionar; tendrás que enviarle el nuevo.', en: 'Give {name} a new link? The old one stops working; you’ll need to send them the new one.' },
@@ -653,6 +665,18 @@ export const groupByArea = (items, lang) => {
     byKey.get(key).items.push(it);
   }
   return groups;
+};
+
+// "hace 2 h" / "2 h ago": how long since `iso`, roughly.
+export const formatAgo = (iso, lang, now = Date.now()) => {
+  const t = new Date(iso).getTime();
+  if (!iso || Number.isNaN(t)) return '';
+  const min = Math.max(0, Math.floor((now - t) / 60000));
+  if (min < 1) return tr(lang, 'agoNow');
+  if (min < 60) return tr(lang, 'agoMin', { n: min });
+  const h = Math.floor(min / 60);
+  if (h < 24) return tr(lang, 'agoHour', { n: h });
+  return tr(lang, 'agoDay', { n: Math.floor(h / 24) });
 };
 
 export const formatWhen = (iso, lang) => {

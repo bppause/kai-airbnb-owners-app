@@ -315,6 +315,19 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **When the checklist was last opened.** Opening the cleaning-service
+  page stamps who opened it: a person's own link sets their
+  `last_seen_at`; the unit's general link sets `last_opened_at` and
+  `last_opened_name` on `unit_inventory_links` (the name saved on that
+  phone, sent as `?name=` with `GET /shared/:token`; blank until they
+  have typed one). Under the last complete count the owner sees "👀
+  Checklist abierto por última vez por Luz: hace 2 h (…)", with
+  "Todavía no se ha completado el conteo después de eso." when it was
+  opened after the last complete count, and "Ver cada persona" listing
+  everyone's last open ("nunca" for those who haven't). Each person in
+  the list shows "Abrió el checklist hace …", and the general link's box
+  "Abierto por última vez …". A database without the new columns reads
+  the link as before.
 - **Help in each section.** Each part of the cleaning-service page —
   "📋 Lo que te falta", the owner's notes, the working checks, the video,
   the finish box, and the damage and add-item forms — has a round "?" at
@@ -530,7 +543,7 @@ is missing. That file is generated from the inventory section of
 | `unit_inventory_damages` | Damage reports: description, area / item / spot, photos (JPEG data URLs), who and when, the completed count they belong to (`check_id`), `open` or `resolved`, and how the owner closed it (`resolution`, `owner_reply`; read without them on a database not yet updated). A missing table reads as no damage; only reporting fails. |
 | `unit_inventory_proposals` | Items proposed through the share link: `pending`, `approved` (with the `item_id` created) or `rejected`. Decided rows are kept. A missing table reads as no proposals; only proposing fails. |
 | `unit_inventory_area_rules` | Areas the owner let off confirming at each visit (`confirm_required` false), by listing and bilingual area name. No row means required. A missing table means every area is required. |
-| `unit_inventory_links` | One share link per unit: token and whether it is enabled. Kept off `listings` because listing rows are returned to every signed-in user. |
+| `unit_inventory_links` | One share link per unit: token, whether it is enabled, and when it was last opened (`last_opened_at`, `last_opened_name`). Kept off `listings` because listing rows are returned to every signed-in user. |
 
 ## API
 

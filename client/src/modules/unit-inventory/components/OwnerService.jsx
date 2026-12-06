@@ -14,7 +14,7 @@
 // - PendingInbox: everything waiting for the owner, in one box.
 
 import React, { useState } from "react";
-import { tr, primaryText, noteForViewer, formatWhen } from "../strings";
+import { tr, primaryText, noteForViewer, formatWhen, formatAgo } from "../strings";
 import { HelpTip } from "./CleanerHelp";
 
 export const taskView = (lang, t) => noteForViewer(lang, { currentNote: t.text, currentNoteLang: t.textLang, currentNoteTranslation: t.textTranslation });
@@ -67,7 +67,7 @@ export function PeopleLinks({ lang, people, unitName, busy, urlFor, onAdd, onAct
           <div className="uinv-person-head">
             <strong>{p.name}</strong>
             <span className="uinv-meta">
-              {p.enabled ? (p.lastSeenAt ? T('personSeen', { when: formatWhen(p.lastSeenAt, lang) }) : T('personNeverSeen')) : T('personOff')}
+              {p.enabled ? (p.lastSeenAt ? T('personSeen', { ago: formatAgo(p.lastSeenAt, lang), when: formatWhen(p.lastSeenAt, lang) }) : T('personNeverSeen')) : T('personOff')}
               {p.phone ? ` · ${p.phone}` : ''}
             </span>
           </div>
@@ -311,6 +311,44 @@ export function PendingInbox({ lang, rows, onJump }) {
             </button>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+// For the owner, near the top of the unit's inventory: when the cleaning
+// service last opened the checklist, and who — through their own link
+// (`people`, last_seen_at) or the unit's general link (`link`, with the
+// name typed on that phone). Says so when no count was completed since.
+// "Ver cada persona" lists everyone's last open. Nothing when there is
+// no link of any kind yet.
+export function LastOpenedLine({ lang, link, people, lastCheck }) {
+  const T = (k, v) => tr(lang, k, v);
+  const opens = [
+    ...(people || []).filter(p => p.enabled || p.lastSeenAt).map(p => ({ key: p.id, who: p.name, at: p.lastSeenAt || null })),
+    ...(link && (link.enabled || link.lastOpenedAt) ? [{
+      key: 'link', at: link.lastOpenedAt || null,
+      who: link.lastOpenedName ? T('openedGeneral', { name: link.lastOpenedName }) : T('openedSomeone'),
+    }] : []),
+  ];
+  if (!opens.length) return null;
+  const seen = opens.filter(o => o.at).sort((a, b) => (a.at < b.at ? 1 : -1));
+  if (!seen.length) return <p className="uinv-last uinv-opened">{T('openedNever')}</p>;
+  const last = seen[0];
+  const notDone = !lastCheck || (lastCheck.createdAt && lastCheck.createdAt < last.at);
+  return (
+    <div className="uinv-last uinv-opened">
+      <span>{T('openedLast', { who: last.who, ago: formatAgo(last.at, lang), when: formatWhen(last.at, lang) })}</span>
+      {notDone && <span className="uinv-opened-open"> {T('openedNotDone')}</span>}
+      {opens.length > 1 && (
+        <details className="uinv-opened-each">
+          <summary>{T('openedEach')}</summary>
+          <ul>
+            {[...seen, ...opens.filter(o => !o.at)].map(o => (
+              <li key={o.key}><strong>{o.who}</strong>: {o.at ? `${formatAgo(o.at, lang)} (${formatWhen(o.at, lang)})` : T('openedEachNever')}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

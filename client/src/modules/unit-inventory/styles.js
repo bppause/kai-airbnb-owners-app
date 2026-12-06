@@ -122,6 +122,10 @@ export const UINV_CSS = `
 .uinv-hist-check{border:1px solid #b7e2c8;background:#eaf8f0;border-radius:10px;padding:8px 10px;margin:6px 0}
 .uinv-last{font-size:.82rem;color:#48656d;margin:8px 0 0}
 .uinv-last strong{color:#0b5f3a}
+.uinv-opened{color:#33545d}
+.uinv-opened-open{color:#7a5200;font-weight:700}
+.uinv-opened-each summary{cursor:pointer;color:#2f4f3a;font-weight:700;padding:6px 0}
+.uinv-opened-each ul{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}
 .uinv-item-head{display:flex;gap:8px;align-items:flex-start}
 .uinv-item-text{flex:1;min-width:0}
 .uinv-photo-btn{position:relative;display:inline-flex;flex:none;max-width:100%}

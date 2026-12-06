@@ -311,6 +311,11 @@ create table if not exists public.unit_inventory_links (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- When the general link was last opened, and the name the person had
+-- typed on that phone (blank until they type one), so the owner sees
+-- when the checklist was last opened.
+alter table public.unit_inventory_links add column if not exists last_opened_at timestamptz;
+alter table public.unit_inventory_links add column if not exists last_opened_name text not null default '';
 
 -- One link per person of the cleaning service: the owner adds each person
 -- and sends them their own link, so whatever is done through it carries
