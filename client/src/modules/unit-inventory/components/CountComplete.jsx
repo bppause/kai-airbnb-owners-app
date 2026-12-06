@@ -39,7 +39,10 @@ export function LastCheckLine({ lang, lastCheck }) {
 // `missing` lists what still stands in the way — [{ key, text, action,
 // onAction }] (the video, unanswered checks) — shown above the button so
 // nobody reaches the end without knowing.
-export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = [], onHelp }) {
+// `missing` ({ text, action, onAction }) is one line saying what's still
+// left, with a way to the full list ("📋 Lo que te falta"), so the list
+// itself isn't repeated here.
+export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = null, onHelp }) {
   const T = (k, v) => tr(lang, k, v);
   const [asking, setAsking] = useState(false);
   const boxRef = useRef(null);
@@ -73,15 +76,10 @@ export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, c
       <HelpTip lang={lang} topic="finish" onHelp={onHelp} />
       <h2>{T('countDoneTitle')}</h2>
       <p className="uinv-help">{T('countDoneHelp')}</p>
-      {missing.length > 0 && (
+      {missing && (
         <div className="uinv-missing" role="note">
-          <strong>{T('finishMissingTitle')}</strong>
-          {missing.map(m => (
-            <div key={m.key} className="uinv-missing-row">
-              <span>{m.text}</span>
-              {m.onAction && <button type="button" className="uinv-btn uinv-btn-sm" onClick={m.onAction}>{m.action}</button>}
-            </div>
-          ))}
+          <strong>{missing.text}</strong>
+          {missing.onAction && <button type="button" className="uinv-btn uinv-btn-sm" onClick={missing.onAction}>{missing.action}</button>}
         </div>
       )}
       <button type="button" className="uinv-btn uinv-btn-p" disabled={busy} onClick={start}>

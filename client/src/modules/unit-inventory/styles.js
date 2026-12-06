@@ -236,6 +236,8 @@ export const UINV_CSS = `
 .uinv-ack-issue{background:#fff4e5;color:#7a5200}
 .uinv-ack-ok span,.uinv-ack-issue span{flex:1 1 180px}
 .uinv-missing{display:grid;gap:8px;margin:0 0 10px;padding:10px;border-radius:12px;background:#fffaf0;border:1px solid #e2b93b}
+.uinv-missing strong{color:#7a5200}
+.uinv-missing .uinv-btn{min-height:44px;justify-self:start}
 .uinv-missing-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .uinv-missing-row span{flex:1 1 180px;font-weight:700;color:#7a5200}
 .uinv-video-alert{background:#fff4e5;border:2px solid #e2a53b}
@@ -342,6 +344,8 @@ a.uinv-btn{text-decoration:none;display:inline-flex;align-items:center;justify-c
 .uinv-fn{background:#f4f7fb;border-color:#a9bfd8;scroll-margin-top:calc(var(--uinv-top) + var(--uinv-filter) + 10px)}
 .uinv-fn .uinv-progress{margin:0}
 .uinv-fn-list,.uinv-fn-edit-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.uinv-fn-allok{display:grid;gap:4px;margin:0 0 10px}
+.uinv-fn-allok .uinv-btn{min-height:48px;width:100%}
 .uinv-fn-row{display:grid;gap:8px;padding:10px;border-radius:12px;background:#fff;border:1px solid rgba(47,79,58,.2)}
 .uinv-fn-row.uinv-fn-ok{border-color:#7cc59b;background:#f1f8f4}
 .uinv-fn-row.uinv-fn-fail{border-color:#e39a92;background:#fff3f1}

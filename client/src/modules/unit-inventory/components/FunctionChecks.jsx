@@ -38,7 +38,9 @@ const photoSubject = (c, n) => ({ id: 'fn:' + c.id, photoCount: n || 0, nameEn: 
 // each check has this visit; `onProofCount(checkId, n)`; `onError`.
 // `visitKey` changes when a count is completed, so the next visit's photo
 // boxes start empty.
-export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp }) {
+// `onAllOk()` (optional): "✓ Probé todo y funciona" answers every check
+// not yet answered as working; the person then marks what doesn't.
+export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp, onAllOk }) {
   const T = (k, v) => tr(lang, k, v);
   const [saving, setSaving] = useState('');
   const done = checks.filter(c => answers[c.id]).length;
@@ -60,6 +62,15 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
         </span>
       </div>
       <p className="uinv-help">{T('fnHelp')}{checks.some(c => c.usesBatteries) ? ` ${T('fnBatteriesHelp')}` : ''}</p>
+      {onAllOk && done < checks.length && (
+        <div className="uinv-fn-allok">
+          <button type="button" className="uinv-btn uinv-btn-ok" disabled={busy || !!saving}
+            onClick={async () => { setSaving('all'); try { await onAllOk(); } finally { setSaving(''); } }}>
+            {saving === 'all' ? '…' : T('fnAllOk', { n: checks.length - done })}
+          </button>
+          <span className="uinv-meta">{T('fnAllOkHint')}</span>
+        </div>
+      )}
       <ol className="uinv-fn-list">
         {checks.map(c => {
           const a = answers[c.id];

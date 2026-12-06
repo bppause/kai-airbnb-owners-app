@@ -419,11 +419,29 @@ export default function SharedInventoryView({ token }) {
       return false;
     }
   };
+  // "✓ Probé todo y funciona": every check not yet answered, as working.
+  const allFunctionsOk = async () => {
+    if (!haveName()) return false;
+    setMsg(null); setBusy(true);
+    try {
+      writeStored(NAME_KEY, name.trim());
+      const d = await api.post(`${base}/functions`, { name: name.trim() });
+      setState(prev => ({ ...prev, functionAnswers: { ...prev.functionAnswers, ...(d.answers || {}) } }));
+      return true;
+    } catch (e) {
+      setMsg({ err: true, text: e?.message || String(e) });
+      return false;
+    } finally { setBusy(false); }
+  };
   // ★ items: each must be confirmed this visit — counted and checked for
   // damage or missing — before the count can be finished. Confirming
   // saves the count (and note) as typed with it.
   const isAcked = (it) => !!it.checkedAt && (!ackSince || it.checkedAt >= ackSince);
-  const unacked = items.filter(it => it.countRequired && !isAcked(it));
+  // A ★ item in an area to confirm is covered by that area's "✓ Todo
+  // bien" (no tap of its own); only ★ items in areas the owner let off
+  // are confirmed one by one.
+  const inRequiredArea = (it) => !areasExempt.some(x => (x.areaEn || '') === (it.areaEn || '') && (x.areaEs || '') === (it.areaEs || ''));
+  const unacked = items.filter(it => it.countRequired && !inRequiredArea(it) && !isAcked(it));
   const confirmItems = async (list, undo = false) => {
     if (!haveName()) return false;
     const payload = [];
@@ -459,7 +477,7 @@ export default function SharedInventoryView({ token }) {
     return false;
   };
   const ackFor = (it) => {
-    if (!it.countRequired) return null;
+    if (!it.countRequired || inRequiredArea(it)) return null;
     // Confirmed — unless the number or note was changed since: then the
     // button comes back to confirm the new one.
     if (isAcked(it) && !isDirty(it)) {
@@ -685,7 +703,6 @@ export default function SharedInventoryView({ token }) {
             <li>
               <strong>{T('taskCountReq', { n: requiredItems.length })}</strong>
               <small>{T('taskCountHow')}{proofEnabled ? ` ${T('taskPhotoOptional')}` : ''}</small>
-              <div className={`uinv-progress${unacked.length ? '' : ' uinv-progress-done'}`}>{T('ackProgress', { done: requiredItems.length - unacked.length, n: requiredItems.length })}</div>
             </li>
           )}
           <li>
@@ -695,29 +712,21 @@ export default function SharedInventoryView({ token }) {
           {tasks.length > 0 && (
             <li>
               <strong>{T('taskStep', { n: tasks.length })}</strong>
-              <div className={`uinv-progress${!tasksLeft.length ? ' uinv-progress-done' : ''}`}>{T('taskStepProgress', { done: tasks.length - tasksLeft.length, n: tasks.length })}</div>
             </li>
           )}
           {functionChecks.length > 0 && (
             <li>
               <strong>{T('taskFunctions', { n: functionChecks.length })}</strong>
-              <div className={`uinv-progress${!fnLeft.length ? ' uinv-progress-done' : ''}`}>{T('fnProgress', { done: functionChecks.length - fnLeft.length, n: functionChecks.length })}</div>
             </li>
           )}
           {listGroups.length > 0 && (
             <li>
               <strong>{T('taskAreas', { n: listGroups.length })}</strong>
-              <div className="uinv-areas-progress">
-                <span className={`uinv-progress${nextArea ? '' : ' uinv-progress-done'}`} style={{ margin: 0 }}>
-                  {nextArea ? T('areasProgress', { done: listGroups.filter(g => isReviewed(g.key)).length, n: listGroups.length }) : T('areasAllDone')}
-                </span>
-              </div>
             </li>
           )}
           {videoRequired && (
             <li>
               <strong>{T('taskVideo')}</strong>
-              <div className={`uinv-progress${videoDone ? ' uinv-progress-done' : ''}`}>{T(videoDone ? 'taskVideoDone' : 'taskVideoPending')}</div>
             </li>
           )}
           <li><strong>{T('taskFinish')}</strong></li>
@@ -889,7 +898,7 @@ export default function SharedInventoryView({ token }) {
           photos={fnPhotos} proofCounts={functionProofCounts} visitKey={lastCheck ? lastCheck.id : ''}
           onProofCount={(id, n) => setState(prev => ({ ...prev, functionProofCounts: { ...prev.functionProofCounts, [id]: n } }))}
           onError={e => setMsg({ err: true, text: e?.message || String(e) })}
-          onAnswer={answerFunction}
+          onAnswer={answerFunction} onAllOk={allFunctionsOk}
           onBroken={(check, item) => openDamage(item, T('fnFailDesc', { label: primaryText(lang, check.labelEn, check.labelEs) }))} />
       )}
 
@@ -924,13 +933,16 @@ export default function SharedInventoryView({ token }) {
 
       {items.length > 0 && (
         <CountComplete onHelp={openHelp} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
-          missing={[
-            ...(unacked.length ? [{ key: 'acks', text: T('ackMissingShort', { n: unacked.length }), action: T('ackMissingGo'), onAction: () => goToItem(unacked[0]) }] : []),
-            ...(tasksLeft.length ? [{ key: 'tasks', text: T('tasksMissingShort', { n: tasksLeft.length }), action: T('tasksMissingGo'), onAction: () => { const el = document.getElementById('uinv-owner-notes'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-            ...(fnLeft.length ? [{ key: 'fn', text: T('fnMissingShort', { n: fnLeft.length }), action: T('fnMissingGo'), onAction: () => { const el = document.getElementById('uinv-functions'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-            ...(areasLeft.length ? [{ key: 'areas', text: T('areasMissingShort', { n: areasLeft.length }), action: T('areasMissingGo'), onAction: goToAreaCheck }] : []),
-            ...(!videoDone ? [{ key: 'video', text: T('videoMissingShort'), action: T('videoAlertGo'), onAction: () => { const el = document.getElementById('uinv-video'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-          ]}
+          missing={pendingTotal ? {
+            text: T('finishMissingShort', { list: [
+              unacked.length ? T('missAcks', { n: unacked.length }) : '',
+              tasksLeft.length ? T('missNotes', { n: tasksLeft.length }) : '',
+              fnLeft.length ? T('missFn', { n: fnLeft.length }) : '',
+              areasLeft.length ? T('missAreas', { n: areasLeft.length }) : '',
+              !videoDone ? T('missVideo') : '',
+            ].filter(Boolean).join(' · ') }),
+            action: T('finishMissingGo'), onAction: goToPending,
+          } : null}
           canStart={() => pendingUpdates() !== null && haveAcks() && haveTasks() && haveFunctions() && haveAreas() && haveVideo()}
           damagePrompt={{
             covers: (requiredItems.length

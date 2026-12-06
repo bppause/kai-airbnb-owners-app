@@ -315,6 +315,18 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Fewer taps.** A ★ item in an area to confirm needs no tap of its
+  own: the area's "✓ Todo bien" / "✗ Hay un problema" confirms all its
+  items, ★ included, and the server asks for the area
+  (`areasUnchecked`), not the item. Only ★ items in areas the owner let
+  off keep "✓ Completo y sin daño" (`itemsUnchecked`). The working checks
+  have "✓ Probé todo y funciona (n)" (`POST /shared/:token/functions`),
+  answering every check not yet answered as working; answers already
+  given stay, and the person then taps "✗ No funciona" on what fails.
+  What's left is listed in one place, "📋 Lo que te falta": the task
+  card keeps only the steps, and the finish box says it in one line
+  ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
+  "📋 Ver lo que falta".
 - **Only what's required, by default.** The cleaning service's page
   opens on what's required: the two views read "★ Lo obligatorio (n)"
   and "📋 Todo el inventario (n)", with a line saying the whole
@@ -656,6 +668,7 @@ Mounted at `/api/m/unit-inventory`.
 | `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }` or `{ areas: [{ areaEn, areaEs }], required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
 | `GET /units/:listingId/people/lookup?ownerUid=&phone=` | owner | What's known about a WhatsApp number being added: `{ valid, exists, name, registered, invitedAt, inThisUnit }` |
 | `POST /units/:listingId/settings` | owner | `{ areaMode: 'each' \| 'all' }`: areas confirmed by area (todo bien / hay un problema, with comments) or in general (one button, one comment) → `{ settings }`; 503 without the table |
+| `POST /shared/:token/functions` | link holder | `{ name }`: every working check not yet answered at this visit is answered "works" → `{ answers }` |
 | `POST /shared/:token/register` | link holder (a person added by WhatsApp) | `{ name, phone, email? }`: registers once → `{ hubToken, name, phone, email }`; 409 when already registered or the number is someone else's |
 | `POST /cleaner/:token/profile` | the registered cleaner | `{ name, phone, email? }`: changes their details (copied to each owner's list) → `{ cleaner }` |
 | `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
