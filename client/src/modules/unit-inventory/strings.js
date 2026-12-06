@@ -367,20 +367,61 @@ const STR = {
   taskPhotoOptional:{ es: 'Si algo falta o está dañado, puedes tomarle una foto (opcional).', en: 'If something is missing or damaged, you can take a photo of it (optional).' },
   // People with their own link, notes for the next visit, damage replies, inbox (OwnerService.jsx)
   peopleTitle:      { es: '👤 Enlace personal para cada persona', en: '👤 A personal link for each person' },
-  peopleHelp:       { es: 'Agrega a cada persona del servicio de limpieza y mándale su propio enlace: todo lo que haga queda con su nombre, y puedes desactivar a una sola persona sin cambiar el enlace de las demás.', en: 'Add each person of the cleaning service and send them their own link: everything they do carries their name, and you can switch one person off without changing anyone else’s link.' },
+  peopleHelp:       { es: 'Agrega a cada persona del servicio de limpieza con su WhatsApp y envíale la invitación: todo lo que haga queda con su nombre. Si limpia para otros propietarios, al registrarse verá todos sus apartamentos en un solo lugar (tú solo ves los tuyos).', en: 'Add each person of the cleaning service with their WhatsApp and send them the invitation: everything they do carries their name. If they clean for other owners too, once registered they see all their apartments in one place (you only see yours).' },
   personName:       { es: 'Nombre', en: 'Name' },
-  personPhone:      { es: 'WhatsApp (opcional)', en: 'WhatsApp (optional)' },
+  personPhone:      { es: 'WhatsApp (con código de país)', en: 'WhatsApp (with country code)' },
+  personNoWhatsapp: { es: 'No usa WhatsApp (solo enlace)', en: 'Doesn’t use WhatsApp (link only)' },
+  personPhoneHint:  { es: 'Escribe su WhatsApp, o marca “No usa WhatsApp”.', en: 'Type their WhatsApp, or tick “Doesn’t use WhatsApp”.' },
+  personInvite:     { es: '📲 Enviar invitación por WhatsApp', en: '📲 Send invitation by WhatsApp' },
+  personStatusNew:  { es: '⏳ Falta enviarle la invitación por WhatsApp', en: '⏳ WhatsApp invitation not sent yet' },
+  personStatusInvited:{ es: '📲 Invitación enviada {ago} · aún no se registra', en: '📲 Invited {ago} · not registered yet' },
+  personStatusRegistered:{ es: '✓ Se registró {when}', en: '✓ Registered {when}' },
+  personReset:      { es: 'Reiniciar registro', en: 'Reset registration' },
+  personResetConfirm:{ es: '¿Reiniciar el registro de {name}? Su página “Mis apartamentos” deja de funcionar y tendrá que registrarse otra vez desde su enlace (por ejemplo, si cambió de teléfono). También afecta los apartamentos de otros propietarios donde trabaja.', en: 'Reset {name}’s registration? Their “My apartments” page stops working and they register again from their link (for example, after changing phones). It also affects other owners’ apartments where they work.' },
+  personInviteText: { es: 'Hola {name}, soy {owner}. Te agregué como personal de limpieza del {apt} en el inventario. Abre este enlace y toca “Registrarme”: así verás en un solo lugar todos los apartamentos que limpias. Ábrelo cada vez que termines la limpieza después de una salida de Airbnb: {url}', en: 'Hi {name}, this is {owner}. I added you as cleaning staff for {apt} in the inventory. Open this link and tap “Register”: you’ll see all the apartments you clean in one place. Open it each time you finish cleaning after an Airbnb checkout: {url}' },
+  personAddedText:  { es: 'Hola {name}, soy {owner}. Te agregué el {apt}: ya aparece en “Mis apartamentos”. Enlace directo: {url}', en: 'Hi {name}, this is {owner}. I added {apt} for you: it’s now in “My apartments”. Direct link: {url}' },
   personAdd:        { es: '＋ Agregar persona', en: '＋ Add a person' },
   personWhatsapp:   { es: '💬 Enviar por WhatsApp', en: '💬 Send by WhatsApp' },
   personDisable:    { es: 'Desactivar', en: 'Switch off' },
   personEnable:     { es: 'Activar', en: 'Switch on' },
   personNewLink:    { es: 'Nuevo enlace', en: 'New link' },
   personOff:        { es: 'Desactivado: su enlace no funciona', en: 'Switched off: their link doesn’t work' },
-  personSeen:       { es: 'Último uso: {when}', en: 'Last used: {when}' },
+  personSeen:       { es: 'Abrió el checklist {ago} ({when})', en: 'Opened the checklist {ago} ({when})' },
+  openedLast:       { es: '👀 Checklist abierto por última vez por {who}: {ago} ({when})', en: '👀 Checklist last opened by {who}: {ago} ({when})' },
+  openedNever:      { es: '👀 Nadie ha abierto el checklist todavía.', en: '👀 No one has opened the checklist yet.' },
+  openedNotDone:    { es: 'Todavía no se ha completado el conteo después de eso.', en: 'No count has been completed since.' },
+  openedSomeone:    { es: 'alguien (enlace general)', en: 'someone (general link)' },
+  openedGeneral:    { es: '{name} (enlace general)', en: '{name} (general link)' },
+  openedEach:       { es: 'Ver cada persona', en: 'See each person' },
+  openedEachNever:  { es: 'nunca', en: 'never' },
+  linkLastOpened:   { es: 'Abierto por última vez {ago} ({when}){who}', en: 'Last opened {ago} ({when}){who}' },
+  agoNow:           { es: 'hace un momento', en: 'just now' },
+  agoMin:           { es: 'hace {n} min', en: '{n} min ago' },
+  agoHour:          { es: 'hace {n} h', en: '{n} h ago' },
+  agoDay:           { es: 'hace {n} día(s)', en: '{n} day(s) ago' },
   personNeverSeen:  { es: 'Aún no ha abierto su enlace', en: 'Hasn’t opened their link yet' },
   personOffConfirm: { es: '¿Desactivar el enlace de {name}? Dejará de funcionar hasta que lo actives de nuevo.', en: 'Switch off {name}’s link? It stops working until you switch it on again.' },
   personNewLinkConfirm:{ es: '¿Darle a {name} un enlace nuevo? El anterior deja de funcionar; tendrás que enviarle el nuevo.', en: 'Give {name} a new link? The old one stops working; you’ll need to send them the new one.' },
   personShareText:  { es: 'Hola {name}, este es tu enlace para el inventario del {apt}. Ábrelo cada vez que termines la limpieza después de una salida de Airbnb: {url}', en: 'Hi {name}, this is your link for the inventory of {apt}. Open it each time you finish cleaning after an Airbnb checkout: {url}' },
+  hubTitle:         { es: 'Mis apartamentos', en: 'My apartments' },
+  hubHelp:          { es: 'Estos son todos los apartamentos que limpias. Toca uno para abrir su inventario.', en: 'These are all the apartments you clean. Tap one to open its inventory.' },
+  hubEmpty:         { es: 'Por ahora no tienes apartamentos activos.', en: 'You have no active apartments right now.' },
+  hubOwner:         { es: 'Propietario: {owner}', en: 'Owner: {owner}' },
+  hubLastCheck:     { es: 'Último conteo completo: {ago}', en: 'Last complete count: {ago}' },
+  hubNoCheck:       { es: 'Aún no tiene un conteo completo', en: 'No complete count yet' },
+  hubNotes:         { es: '📝 {n} nota(s) del propietario para la próxima visita', en: '📝 {n} owner note(s) for the next visit' },
+  hubOpen:          { es: 'Abrir inventario →', en: 'Open inventory →' },
+  hubKeep:          { es: 'Esta página es solo tuya. Guárdala para encontrarla fácil.', en: 'This page is yours alone. Save it so it’s easy to find.' },
+  hubSaveWa:        { es: '📲 Guardar este enlace en mi WhatsApp', en: '📲 Save this link in my WhatsApp' },
+  hubSaveText:      { es: 'Mi página del inventario (Mis apartamentos): {url}', en: 'My inventory page (My apartments): {url}' },
+  hubSwitch:        { es: 'Tus apartamentos ({n}):', en: 'Your apartments ({n}):' },
+  hubCount:         { es: 'Limpias {n} apartamento(s).', en: 'You clean {n} apartment(s).' },
+  hubBtn:           { es: '🏠 Mis apartamentos', en: '🏠 My apartments' },
+  regTitle:         { es: '👋 Regístrate', en: '👋 Register' },
+  regHelp:          { es: 'Regístrate una sola vez y verás en un solo lugar todos los apartamentos que limpias, de todos los propietarios.', en: 'Register once and you’ll see all the apartments you clean, for every owner, in one place.' },
+  regBtn:           { es: 'Registrarme', en: 'Register' },
+  regDone:          { es: '✓ Listo, te registraste. Guarda tu página en WhatsApp para no perderla.', en: '✓ Done, you’re registered. Save your page in WhatsApp so you don’t lose it.' },
+  regAlready:       { es: 'Ya te registraste. Abre “Mis apartamentos” desde el teléfono donde te registraste; si cambiaste de teléfono, pídele al propietario que reinicie tu registro.', en: 'You’re already registered. Open “My apartments” on the phone you registered with; if you changed phones, ask the owner to reset your registration.' },
   personSaved:      { es: 'Guardado.', en: 'Saved.' },
   peopleNeedsUpdate:{ es: 'Para los enlaces personales y las notas, ejecuta supabase/unit_inventory.sql en el editor SQL de Supabase.', en: 'For personal links and notes, run supabase/unit_inventory.sql in the Supabase SQL Editor.' },
   linkGeneralTitle: { es: 'Enlace general (escriben su nombre)', en: 'General link (they type their name)' },
@@ -653,6 +694,18 @@ export const groupByArea = (items, lang) => {
     byKey.get(key).items.push(it);
   }
   return groups;
+};
+
+// "hace 2 h" / "2 h ago": how long since `iso`, roughly.
+export const formatAgo = (iso, lang, now = Date.now()) => {
+  const t = new Date(iso).getTime();
+  if (!iso || Number.isNaN(t)) return '';
+  const min = Math.max(0, Math.floor((now - t) / 60000));
+  if (min < 1) return tr(lang, 'agoNow');
+  if (min < 60) return tr(lang, 'agoMin', { n: min });
+  const h = Math.floor(min / 60);
+  if (h < 24) return tr(lang, 'agoHour', { n: h });
+  return tr(lang, 'agoDay', { n: Math.floor(h / 24) });
 };
 
 export const formatWhen = (iso, lang) => {

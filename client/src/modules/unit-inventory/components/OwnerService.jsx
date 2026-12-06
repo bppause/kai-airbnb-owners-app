@@ -14,7 +14,7 @@
 // - PendingInbox: everything waiting for the owner, in one box.
 
 import React, { useState } from "react";
-import { tr, primaryText, noteForViewer, formatWhen } from "../strings";
+import { tr, primaryText, noteForViewer, formatWhen, formatAgo } from "../strings";
 import { HelpTip } from "./CleanerHelp";
 
 export const taskView = (lang, t) => noteForViewer(lang, { currentNote: t.text, currentNoteLang: t.textLang, currentNoteTranslation: t.textTranslation });
@@ -29,31 +29,53 @@ const waDigits = (phone) => String(phone || '').replace(/\D/g, '');
 
 // `urlFor(person)` is the person's link; `onAdd({ name, phone })` and
 // `onAction(person, action, fields?)` resolve true when done.
-export function PeopleLinks({ lang, people, unitName, busy, urlFor, onAdd, onAction }) {
+// WhatsApp first: a person is added with their WhatsApp number (unless
+// the owner ticks "No usa WhatsApp") and invited from the owner's own
+// WhatsApp with one tap (`onInvited(person)` notes when). Registering
+// from that link gives them "Mis apartamentos" with every unit they clean,
+// across owners. `ownerName` signs the message.
+export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlFor, onAdd, onAction, onInvited }) {
   const T = (k, v) => tr(lang, k, v);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState('');
-  const [fields, setFields] = useState({ name: '', phone: '' });
+  const [fields, setFields] = useState({ name: '', phone: '', noWhatsapp: false });
   const [copied, setCopied] = useState('');
-  const message = (p) => tr('es-CO', 'personShareText', { name: p.name, apt: unitName, url: urlFor(p) });
+  const message = (p) => {
+    const v = { name: p.name, apt: unitName, url: urlFor(p), owner: ownerName || '' };
+    if (!p.whatsapp) return tr('es-CO', 'personShareText', v);
+    return tr('es-CO', p.registeredAt ? 'personAddedText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
+  };
+  const status = (p) => {
+    if (!p.whatsapp) return '';
+    if (p.registeredAt) return T('personStatusRegistered', { when: formatWhen(p.registeredAt, lang) });
+    return p.invitedAt ? T('personStatusInvited', { ago: formatAgo(p.invitedAt, lang) }) : T('personStatusNew');
+  };
   const copy = async (p) => {
     try { await navigator.clipboard.writeText(urlFor(p)); setCopied(p.id); setTimeout(() => setCopied(''), 1800); }
     catch (_e) { window.prompt(T('linkCopy'), urlFor(p)); }
   };
   const waHref = (p) => `https://wa.me/${waDigits(p.phone)}?text=${encodeURIComponent(message(p))}`;
-  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '' }); };
+  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '', noWhatsapp: !!p && !p.phone }); };
+  const phoneOk = fields.noWhatsapp || !!fields.phone.trim();
   const form = (onSave) => (
     <div className="uinv-person-form">
       <div className="uinv-task-form">
         <label className="uinv-field">{T('personName')}
           <input value={fields.name} maxLength={120} autoCapitalize="words" onChange={e => setFields(f => ({ ...f, name: e.target.value }))} />
         </label>
-        <label className="uinv-field">{T('personPhone')}
-          <input value={fields.phone} maxLength={40} inputMode="tel" placeholder="+57 300 123 4567" onChange={e => setFields(f => ({ ...f, phone: e.target.value }))} />
-        </label>
+        {!fields.noWhatsapp && (
+          <label className="uinv-field">{T('personPhone')}
+            <input value={fields.phone} maxLength={40} inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" onChange={e => setFields(f => ({ ...f, phone: e.target.value }))} />
+          </label>
+        )}
       </div>
+      <label className="uinv-check">
+        <input type="checkbox" checked={fields.noWhatsapp} onChange={e => setFields(f => ({ ...f, noWhatsapp: e.target.checked, phone: e.target.checked ? '' : f.phone }))} />
+        <span>{T('personNoWhatsapp')}</span>
+      </label>
+      {!phoneOk && fields.name.trim() && <span className="uinv-meta">{T('personPhoneHint')}</span>}
       <div className="uinv-row" style={{ marginTop: 8 }}>
-        <button type="button" className="uinv-btn uinv-btn-p" disabled={busy || !fields.name.trim()} onClick={onSave}>{T('save')}</button>
+        <button type="button" className="uinv-btn uinv-btn-p" disabled={busy || !fields.name.trim() || !phoneOk} onClick={onSave}>{T('save')}</button>
         <button type="button" className="uinv-btn" disabled={busy} onClick={() => { setAdding(false); setEditing(''); }}>{T('cancel')}</button>
       </div>
     </div>
@@ -67,13 +89,17 @@ export function PeopleLinks({ lang, people, unitName, busy, urlFor, onAdd, onAct
           <div className="uinv-person-head">
             <strong>{p.name}</strong>
             <span className="uinv-meta">
-              {p.enabled ? (p.lastSeenAt ? T('personSeen', { when: formatWhen(p.lastSeenAt, lang) }) : T('personNeverSeen')) : T('personOff')}
+              {p.enabled ? (p.lastSeenAt ? T('personSeen', { ago: formatAgo(p.lastSeenAt, lang), when: formatWhen(p.lastSeenAt, lang) }) : T('personNeverSeen')) : T('personOff')}
               {p.phone ? ` · ${p.phone}` : ''}
             </span>
+            {p.enabled && status(p) && <span className={`uinv-person-status${p.registeredAt ? ' uinv-person-status-ok' : ''}`}>{status(p)}</span>}
           </div>
           {editing === p.id ? form(async () => { if (await onAction(p, 'update', fields)) setEditing(''); }) : (
             <div className="uinv-row">
-              {p.enabled && <a className="uinv-btn uinv-btn-sm uinv-btn-p" href={waHref(p)} target="_blank" rel="noopener noreferrer">{T('personWhatsapp')}</a>}
+              {p.enabled && p.phone && (
+                <a className="uinv-btn uinv-btn-sm uinv-btn-p" href={waHref(p)} target="_blank" rel="noopener noreferrer"
+                  onClick={() => { if (p.whatsapp && onInvited) onInvited(p); }}>{T(p.whatsapp && !p.registeredAt ? 'personInvite' : 'personWhatsapp')}</a>
+              )}
               {p.enabled && <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => copy(p)}>{copied === p.id ? T('linkCopied') : T('linkCopy')}</button>}
               <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => startEdit(p)}>{T('edit')}</button>
               <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy}
@@ -83,6 +109,10 @@ export function PeopleLinks({ lang, people, unitName, busy, urlFor, onAdd, onAct
               {p.enabled && (
                 <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy}
                   onClick={() => window.confirm(T('personNewLinkConfirm', { name: p.name })) && onAction(p, 'regenerate')}>{T('personNewLink')}</button>
+              )}
+              {p.enabled && p.registeredAt && (
+                <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy}
+                  onClick={() => window.confirm(T('personResetConfirm', { name: p.name })) && onAction(p, 'reset_registration')}>{T('personReset')}</button>
               )}
             </div>
           )}
@@ -311,6 +341,44 @@ export function PendingInbox({ lang, rows, onJump }) {
             </button>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+// For the owner, near the top of the unit's inventory: when the cleaning
+// service last opened the checklist, and who — through their own link
+// (`people`, last_seen_at) or the unit's general link (`link`, with the
+// name typed on that phone). Says so when no count was completed since.
+// "Ver cada persona" lists everyone's last open. Nothing when there is
+// no link of any kind yet.
+export function LastOpenedLine({ lang, link, people, lastCheck }) {
+  const T = (k, v) => tr(lang, k, v);
+  const opens = [
+    ...(people || []).filter(p => p.enabled || p.lastSeenAt).map(p => ({ key: p.id, who: p.name, at: p.lastSeenAt || null })),
+    ...(link && (link.enabled || link.lastOpenedAt) ? [{
+      key: 'link', at: link.lastOpenedAt || null,
+      who: link.lastOpenedName ? T('openedGeneral', { name: link.lastOpenedName }) : T('openedSomeone'),
+    }] : []),
+  ];
+  if (!opens.length) return null;
+  const seen = opens.filter(o => o.at).sort((a, b) => (a.at < b.at ? 1 : -1));
+  if (!seen.length) return <p className="uinv-last uinv-opened">{T('openedNever')}</p>;
+  const last = seen[0];
+  const notDone = !lastCheck || (lastCheck.createdAt && lastCheck.createdAt < last.at);
+  return (
+    <div className="uinv-last uinv-opened">
+      <span>{T('openedLast', { who: last.who, ago: formatAgo(last.at, lang), when: formatWhen(last.at, lang) })}</span>
+      {notDone && <span className="uinv-opened-open"> {T('openedNotDone')}</span>}
+      {opens.length > 1 && (
+        <details className="uinv-opened-each">
+          <summary>{T('openedEach')}</summary>
+          <ul>
+            {[...seen, ...opens.filter(o => !o.at)].map(o => (
+              <li key={o.key}><strong>{o.who}</strong>: {o.at ? `${formatAgo(o.at, lang)} (${formatWhen(o.at, lang)})` : T('openedEachNever')}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );

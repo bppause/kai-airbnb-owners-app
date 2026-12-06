@@ -48,8 +48,20 @@ const sharedInventoryToken = (() => {
   try { return new URLSearchParams(window.location.search).get('inventory') || ''; }
   catch (e) { return ''; }
 })();
+// A registered cleaner's own page of all their units (/?cleaner=<token>).
+const cleanerHubToken = (() => {
+  try { return new URLSearchParams(window.location.search).get('cleaner') || ''; }
+  catch (e) { return ''; }
+})();
 
 async function boot() {
+  if (cleanerHubToken) {
+    const { default: CleanerHubView } = await import('./modules/unit-inventory/views/CleanerHubView.jsx');
+    root.render(
+      <React.StrictMode><RootErrorBoundary><CleanerHubView token={cleanerHubToken} /></RootErrorBoundary></React.StrictMode>
+    );
+    return;
+  }
   if (sharedInventoryToken) {
     const { default: SharedInventoryView } = await import('./modules/unit-inventory/views/SharedInventoryView.jsx');
     root.render(

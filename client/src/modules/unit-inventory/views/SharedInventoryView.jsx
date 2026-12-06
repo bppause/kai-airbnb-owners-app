@@ -35,6 +35,7 @@ import { PendingSummary } from "../components/PendingSummary";
 import CheckoutReports from "../components/Reports";
 import { HistoryList } from "../components/History";
 import { UINV_CSS } from "../styles";
+import { HUB_KEY, hubUrl, saveInWhatsappHref } from "./CleanerHubView";
 
 const NAME_KEY = 'kai_inventory_name';
 // This page's own language choice. Deliberately not the app's `kai_lang`:
@@ -85,6 +86,20 @@ export default function SharedInventoryView({ token }) {
   // Counts and notes as typed, keyed by item id, until saved.
   const [draft, setDraft] = useState({});
   const [name, setName] = useState(() => readStored(NAME_KEY));
+  // A registered cleaner's other apartments (from "Mis apartamentos"),
+  // for switching between them from here; null until known.
+  const [myUnits, setMyUnits] = useState(null);
+  const myHub = readStored(HUB_KEY);
+  useEffect(() => {
+    if (!myHub || !(state.cleaner && state.cleaner.registered)) return;
+    let live = true;
+    api.get(`${API_BASE}/cleaner/${encodeURIComponent(myHub)}`)
+      .then(d => { if (live) setMyUnits(d.units || []); }, () => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myHub, state.cleaner && state.cleaner.registered]);
+  // Registering from a personal WhatsApp link: { name, busy, err, done }.
+  const [reg, setReg] = useState({ name: '', busy: false, err: '', done: null });
   const [search, setSearch] = useState('');
   // Areas whose every item is shown in the ★ view ("Ver todos los
   // artículos" by the area's button), by key. Off by default.
@@ -122,7 +137,10 @@ export default function SharedInventoryView({ token }) {
   const hydrated = useRef(false);
 
   const load = async () => {
-    const d = await api.get(base);
+    // The name typed on this phone goes along, so the owner sees who
+    // last opened the checklist through the general link.
+    const savedName = readStored(NAME_KEY);
+    const d = await api.get(savedName ? `${base}?name=${encodeURIComponent(savedName)}` : base);
     const items = d.items || [];
     setState({ kind: 'ready', unit: d.unit || {}, items, lastCheck: d.lastCheck || null, proposals: d.proposals || [], damages: d.damages || [],
       // Whether the server takes item photos (optional), and how many each
@@ -138,6 +156,8 @@ export default function SharedInventoryView({ token }) {
       person: d.person || null, openDamages: d.openDamages || [], damageNews: d.damageNews || [], tasks: d.tasks || [],
       // Confirmations of ★ items made since then belong to this visit.
       ackSince: d.ackSince || '',
+      // Added by WhatsApp number: { registered } (see the registration card).
+      cleaner: d.cleaner || null,
       // Areas the owner let off confirming; every other must be.
       areasExempt: d.areasExempt || [] });
     if (d.person && d.person.name) setName(d.person.name);
@@ -193,7 +213,9 @@ export default function SharedInventoryView({ token }) {
     return shell(<div className="uinv-msg uinv-msg-err">{state.notFound ? T('linkInactive') : state.text}</div>);
   }
 
-  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt } = state;
+  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt, cleaner } = state;
+  // Their "Mis apartamentos" page, when this phone registered.
+  const hubToken = readStored(HUB_KEY);
   // The note box shows the note in this person's language (see
   // noteForViewer). Only a note they actually changed is sent back, so a
   // note merely shown in translation is never overwritten by it.
@@ -563,6 +585,21 @@ export default function SharedInventoryView({ token }) {
           </select>
         </div>
       </div>
+      {cleaner && cleaner.registered && hubToken && (
+        <div className="uinv-hub-row">
+          <a className="uinv-btn uinv-hub-btn" href={hubUrl(hubToken)}>{T('hubBtn')}</a>
+          {myUnits && myUnits.length > 1 && myUnits.some(u => u.token === token) && (
+            <label className="uinv-unit-switch">
+              <span>{T('hubSwitch', { n: myUnits.length })}</span>
+              <select value={token} onChange={e => { if (e.target.value !== token) window.location.href = `/?inventory=${encodeURIComponent(e.target.value)}`; }}>
+                {myUnits.map(u => (
+                  <option key={u.token} value={u.token}>{[u.tower, `${T('apt')} ${u.apt}`].filter(Boolean).join(' · ')}{u.openNotes ? ` · 📝 ${u.openNotes}` : ''}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {showIntro && (
         <CleanerIntro lang={lang} videoRequired={videoRequired}
           onDismiss={dismissIntro} onHelp={() => { dismissIntro(); openHelp('all'); }} />
@@ -617,10 +654,42 @@ export default function SharedInventoryView({ token }) {
         </ol>
       </div>
 
-      {person ? (
+      {person && cleaner && !cleaner.registered && !reg.done ? (
+        <div className="uinv-box uinv-register" id="uinv-register">
+          <h2 style={{ margin: 0 }}>{T('regTitle')}</h2>
+          <p className="uinv-help">{T('regHelp')}</p>
+          <label className="uinv-field">{T('yourName')}
+            <input value={reg.name || person.name} maxLength={120} autoComplete="name" autoCapitalize="words"
+              onChange={e => setReg(r => ({ ...r, name: e.target.value, err: '' }))} />
+          </label>
+          {reg.err && <div className="uinv-msg uinv-msg-err" style={{ marginTop: 8 }}>{reg.err}</div>}
+          <button type="button" className="uinv-btn uinv-btn-p" style={{ marginTop: 10 }} disabled={reg.busy || !(reg.name || person.name).trim()}
+            onClick={async () => {
+              setReg(r => ({ ...r, busy: true, err: '' }));
+              try {
+                const d = await api.post(`${base}/register`, { name: (reg.name || person.name).trim() });
+                writeStored(HUB_KEY, d.hubToken);
+                setReg(r => ({ ...r, busy: false, done: d }));
+                setState(prev => ({ ...prev, cleaner: { registered: true } }));
+              } catch (e) {
+                setReg(r => ({ ...r, busy: false, err: e?.details?.alreadyRegistered ? T('regAlready') : (e?.message || String(e)) }));
+              }
+            }}>{reg.busy ? '…' : T('regBtn')}</button>
+        </div>
+      ) : person && reg.done ? (
+        <div className="uinv-box uinv-hello uinv-register-done">
+          <h2 style={{ margin: 0 }}>{T('sharedHello', { name: reg.done.name || person.name })}</h2>
+          <p className="uinv-help">{T('regDone')}</p>
+          <div className="uinv-row">
+            <a className="uinv-btn uinv-btn-p" href={hubUrl(reg.done.hubToken)}>{T('hubBtn')}</a>
+            {reg.done.phone && <a className="uinv-btn" href={saveInWhatsappHref(lang, reg.done.phone, reg.done.hubToken)} target="_blank" rel="noopener noreferrer">{T('hubSaveWa')}</a>}
+          </div>
+        </div>
+      ) : person ? (
         <div className="uinv-box uinv-hello">
           <h2 style={{ margin: 0 }}>{T('sharedHello', { name: person.name })}</h2>
           <p className="uinv-help" style={{ marginBottom: 0 }}>{T('sharedHelloHint')}</p>
+          {cleaner && cleaner.registered && !hubToken && <p className="uinv-meta" style={{ marginBottom: 0 }}>{T('regAlready')}</p>}
         </div>
       ) : (
         <div className="uinv-box">

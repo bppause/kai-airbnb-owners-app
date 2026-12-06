@@ -17,7 +17,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useApp } from "../../../core/app-state";
 import { api } from "../../../core/api";
 import { aptDisplay } from "../../../core/i18n/app-text";
-import { tr, primaryText, parseCountInput, diffFromBaseline, tallyDiffs, noteForViewer, groupByArea, API_BASE } from "../strings";
+import { tr, primaryText, parseCountInput, diffFromBaseline, tallyDiffs, noteForViewer, groupByArea, API_BASE, formatAgo, formatWhen } from "../strings";
 import { DiffSummary } from "./DiffMarks";
 import { ItemList, Toast, ViewSwitch, FilterBar, useAreaFolding, areaKey } from "./ItemList";
 import { CountComplete, LastCheckLine } from "./CountComplete";
@@ -29,7 +29,7 @@ import { AreaNameForm, AreaOrganizer } from "./AreaOrganizer";
 import CheckoutReports from "./Reports";
 import { HistoryList } from "./History";
 import { FunctionCheckEditor } from "./FunctionChecks";
-import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox } from "./OwnerService";
+import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox, LastOpenedLine } from "./OwnerService";
 import { itemsFromCsv } from "../csv";
 import { UINV_CSS } from "../styles";
 
@@ -326,6 +326,11 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
     setPeople(prev => [...(prev || []), d.person]);
   }, T('personSaved'));
+  // The owner tapped "send by WhatsApp": noted quietly (no message).
+  const personInvited = (person) => {
+    api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action: 'invited' })
+      .then(d => setPeople(prev => (prev || []).map(p => (p.id === person.id ? d.person : p))), () => {});
+  };
   const personAction = (person, action, fields = {}) => ownerCall(async () => {
     const d = await api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action, ...fields });
     setPeople(prev => (prev || []).map(p => (p.id === person.id ? d.person : p)));
@@ -665,6 +670,11 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                     <button type="button" className="uinv-btn uinv-btn-sm" onClick={copyLink}>{copied ? T('linkCopied') : T('linkCopy')}</button>
                     <button type="button" className="uinv-btn uinv-btn-sm" aria-expanded={linkOptions} onClick={() => setLinkOptions(v => !v)}>{T('linkOptions')} {linkOptions ? '▴' : '▾'}</button>
                   </div>
+                  {link.lastOpenedAt && (
+                    <p className="uinv-meta uinv-link-opened" style={{ margin: '6px 0 0' }}>
+                      {T('linkLastOpened', { ago: formatAgo(link.lastOpenedAt, lang), when: formatWhen(link.lastOpenedAt, lang), who: link.lastOpenedName ? ` — ${link.lastOpenedName}` : '' })}
+                    </p>
+                  )}
                   {linkOptions && (
                     <div style={{ marginTop: 8 }}>
                       <p className="uinv-help">{T('linkHelp')}</p>
@@ -679,8 +689,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               )}
               {people === null
                 ? <p className="uinv-help" style={{ marginTop: 10 }}>{T('peopleNeedsUpdate')}</p>
-                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy}
-                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} />}
+                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
+                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} />}
             </div>
 
             <div className="uinv-row" style={{ marginBottom: 10 }}>
@@ -806,6 +816,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 <FilterBar lang={lang} search={search} onSearch={setSearch} required={requiredCount} view={showing} onView={setView} />
                 <DiffSummary lang={lang} total={list.length} tally={tally} onlyChanged={onlyChanged} onToggle={() => setOnlyChanged(v => !v)} />
                 <LastCheckLine lang={lang} lastCheck={lastCheck} />
+                <LastOpenedLine lang={lang} link={link} people={people} lastCheck={lastCheck} />
                 {requiredCount > 0
                   ? <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredCount} total={list.length} hint={T('reqHintOwner')} />
                   : <p className="uinv-help" style={{ marginTop: 10 }}>{T('reqHintOwner')}</p>}
