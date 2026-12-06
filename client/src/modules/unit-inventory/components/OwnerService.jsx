@@ -13,7 +13,7 @@
 //   item was replaced — putting its count back to what is expected.
 // - PendingInbox: everything waiting for the owner, in one box.
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { tr, primaryText, noteForViewer, formatWhen, formatAgo } from "../strings";
 import { HelpTip } from "./CleanerHelp";
 
@@ -36,46 +36,71 @@ const waDigits = (phone) => String(phone || '').replace(/\D/g, '');
 // WhatsApp with one tap (`onInvited(person)` notes when). Registering
 // from that link gives them "Mis apartamentos" with every unit they clean,
 // across owners. `ownerName` signs the message.
-export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlFor, onAdd, onAction, onInvited }) {
+// `onLookup(phone)` resolves what the server knows about a WhatsApp
+// number while it is typed (see GET /units/:id/people/lookup).
+export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlFor, onAdd, onAction, onInvited, onLookup }) {
   const T = (k, v) => tr(lang, k, v);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState('');
-  const [fields, setFields] = useState({ name: '', phone: '', noWhatsapp: false });
+  const [fields, setFields] = useState({ name: '', phone: '' });
+  // What the server says about the number being added: null, 'checking'
+  // or { valid, exists, name, registered, invitedAt, inThisUnit }.
+  const [lookup, setLookup] = useState(null);
+  useEffect(() => {
+    if (!adding || !onLookup) { setLookup(null); return undefined; }
+    const digits = fields.phone.replace(/\D/g, '');
+    if (digits.length < 8) { setLookup(null); return undefined; }
+    setLookup('checking');
+    let live = true;
+    const t = setTimeout(() => {
+      onLookup(fields.phone).then(r => { if (live) setLookup(r); }, () => { if (live) setLookup(null); });
+    }, 450);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adding, fields.phone]);
+  const lookupNote = () => {
+    if (!lookup) return null;
+    if (lookup === 'checking') return { cls: '', text: T('lookupChecking') };
+    if (!lookup.valid) return { cls: ' uinv-lookup-warn', text: T('lookupBad') };
+    if (lookup.inThisUnit) return { cls: ' uinv-lookup-warn', text: T('lookupHere', { name: lookup.inThisUnit }) };
+    if (!lookup.exists) return { cls: ' uinv-lookup-ok', text: T('lookupNew') };
+    if (lookup.registered) return { cls: ' uinv-lookup-ok', text: T('lookupRegistered', { name: lookup.name }) };
+    return { cls: ' uinv-lookup-warn', text: lookup.invitedAt ? T('lookupPendingInvited', { name: lookup.name, ago: formatAgo(lookup.invitedAt, lang) }) : T('lookupPending', { name: lookup.name }) };
+  };
   const [copied, setCopied] = useState('');
   const message = (p) => {
     const v = { name: p.name, apt: unitName, url: urlFor(p), owner: ownerName || '' };
     if (!p.whatsapp) return tr('es-CO', 'personShareText', v);
-    return tr('es-CO', p.registeredAt ? 'personAddedText' : p.invitedAt ? 'personRemindText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
+    return tr('es-CO', p.registeredAt ? 'personAddedText' : (p.invitedAt || p.cleanerInvitedAt) ? 'personRemindText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
   };
   const status = (p) => {
     if (!p.whatsapp) return '';
     if (p.registeredAt) return T('personStatusRegistered', { when: formatWhen(p.registeredAt, lang) });
-    return p.invitedAt ? T('personStatusInvited', { ago: formatAgo(p.invitedAt, lang) }) : T('personStatusNew');
+    if (p.invitedAt) return T('personStatusInvited', { ago: formatAgo(p.invitedAt, lang) });
+    return p.cleanerInvitedAt ? T('personStatusInvitedBefore', { ago: formatAgo(p.cleanerInvitedAt, lang) }) : T('personStatusNew');
   };
   const copy = async (p) => {
     try { await navigator.clipboard.writeText(urlFor(p)); setCopied(p.id); setTimeout(() => setCopied(''), 1800); }
     catch (_e) { window.prompt(T('linkCopy'), urlFor(p)); }
   };
   const waHref = (p) => `https://wa.me/${waDigits(p.phone)}?text=${encodeURIComponent(message(p))}`;
-  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '', noWhatsapp: !!p && !p.phone }); };
-  const phoneOk = fields.noWhatsapp || !!fields.phone.trim();
+  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '' }); };
+  // WhatsApp is required; when adding, not a bad number or one already here.
+  const phoneOk = !!fields.phone.trim() && !(adding && lookup && lookup !== 'checking' && (!lookup.valid || lookup.inThisUnit));
+  const note = lookupNote();
   const form = (onSave) => (
     <div className="uinv-person-form">
       <div className="uinv-task-form">
         <label className="uinv-field">{T('personName')}
           <input value={fields.name} maxLength={120} autoCapitalize="words" onChange={e => setFields(f => ({ ...f, name: e.target.value }))} />
         </label>
-        {!fields.noWhatsapp && (
-          <label className="uinv-field">{T('personPhone')}
-            <input value={fields.phone} maxLength={40} inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" onChange={e => setFields(f => ({ ...f, phone: e.target.value }))} />
-          </label>
-        )}
+        <label className="uinv-field">{T('personPhone')}
+          <input value={fields.phone} maxLength={40} inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" required aria-required="true"
+            onChange={e => setFields(f => ({ ...f, phone: e.target.value }))} />
+        </label>
       </div>
-      <label className="uinv-check">
-        <input type="checkbox" checked={fields.noWhatsapp} onChange={e => setFields(f => ({ ...f, noWhatsapp: e.target.checked, phone: e.target.checked ? '' : f.phone }))} />
-        <span>{T('personNoWhatsapp')}</span>
-      </label>
-      {!phoneOk && fields.name.trim() && <span className="uinv-meta">{T('personPhoneHint')}</span>}
+      {note ? <p className={`uinv-lookup${note.cls}`} role="status">{note.text}</p>
+        : !fields.phone.trim() && <span className="uinv-meta">{T('personPhoneRequired')}</span>}
       <div className="uinv-row" style={{ marginTop: 8 }}>
         <button type="button" className="uinv-btn uinv-btn-p" disabled={busy || !fields.name.trim() || !phoneOk} onClick={onSave}>{T('save')}</button>
         <button type="button" className="uinv-btn" disabled={busy} onClick={() => { setAdding(false); setEditing(''); }}>{T('cancel')}</button>
@@ -101,7 +126,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
             <div className="uinv-row">
               {p.enabled && p.phone && (
                 <a className="uinv-btn uinv-btn-sm uinv-btn-p" href={waHref(p)} target="_blank" rel="noopener noreferrer"
-                  onClick={() => { if (p.whatsapp && onInvited) onInvited(p); }}>{T(!p.whatsapp || p.registeredAt ? 'personWhatsapp' : p.invitedAt ? 'personRemind' : 'personInvite')}</a>
+                  onClick={() => { if (p.whatsapp && onInvited) onInvited(p); }}>{T(!p.whatsapp || p.registeredAt ? 'personWhatsapp' : (p.invitedAt || p.cleanerInvitedAt) ? 'personRemind' : 'personInvite')}</a>
               )}
               {p.enabled && <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => copy(p)}>{copied === p.id ? T('linkCopied') : T('linkCopy')}</button>}
               <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => startEdit(p)}>{T('edit')}</button>

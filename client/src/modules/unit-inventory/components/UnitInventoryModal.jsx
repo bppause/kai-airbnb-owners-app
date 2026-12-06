@@ -322,10 +322,19 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     catch (e) { setMsg({ err: true, text: e?.message || String(e) }); return false; }
     finally { setBusy(false); }
   };
-  const addPerson = ({ name, phone }) => ownerCall(async () => {
-    const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
-    setPeople(prev => [...(prev || []), d.person]);
-  }, T('personSaved'));
+  // After adding: whether that WhatsApp already belonged to someone, and
+  // if they still need to register (then a reminder is the next step).
+  const addPerson = async ({ name, phone }) => {
+    let said = T('addedNew');
+    const ok = await ownerCall(async () => {
+      const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
+      setPeople(prev => [...(prev || []), d.person]);
+      if (d.existing) said = T(d.existing.registered ? 'addedRegistered' : 'addedPending', { name: d.existing.name || d.person.name });
+    });
+    if (ok) setMsg({ text: said });
+    return ok;
+  };
+  const lookupPhone = (phone) => api.get(`${unitBase}/people/lookup?ownerUid=${encodeURIComponent(who.ownerUid)}&phone=${encodeURIComponent(phone)}`);
   // The owner tapped "send by WhatsApp": noted quietly (no message).
   const personInvited = (person) => {
     api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action: 'invited' })
@@ -691,7 +700,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               {people === null
                 ? <p className="uinv-help" style={{ marginTop: 10 }}>{T('peopleNeedsUpdate')}</p>
                 : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
-                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} />}
+                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} onLookup={lookupPhone} />}
             </div>
 
             <div className="uinv-row" style={{ marginBottom: 10 }}>

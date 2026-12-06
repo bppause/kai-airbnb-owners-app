@@ -329,6 +329,9 @@ const personFromDb = (r, cleaner = null) => ({
   invitedAt: r.invited_at || null,
   whatsapp: !!r.cleaner_id,
   registeredAt: (cleaner && cleaner.registered_at) || null,
+  // The latest WhatsApp invitation any owner sent them (so a reminder,
+  // not a first invitation, is offered).
+  cleanerInvitedAt: (cleaner && cleaner.lastInvitedAt) || null,
 });
 
 // A WhatsApp number as digits with the country code ("+57 300 123 4567"
@@ -1180,7 +1183,7 @@ module.exports = function createUnitInventoryRouter(deps) {
     const now = new Date().toISOString();
     const row = { id: 'ucl_' + uuidv4().slice(0, 12), phone, name: name || '', token: newToken(), created_at: now, updated_at: now };
     const ins = await supabase.from('unit_inventory_cleaners').insert(row);
-    if (!ins.error) return row;
+    if (!ins.error) return { ...row, created: true };
     ({ data } = await find());   // added at the same moment by someone else
     return data || null;
   };
@@ -1233,7 +1236,30 @@ module.exports = function createUnitInventoryRouter(deps) {
     const ids = [...new Set((people || []).map(p => p.cleaner_id).filter(Boolean))];
     if (!ids.length) return new Map();
     const { data, error } = await supabase.from('unit_inventory_cleaners').select('*').in('id', ids);
-    return new Map((error ? [] : (data || [])).map(c => [c.id, c]));
+    const map = new Map((error ? [] : (data || [])).map(c => [c.id, { ...c }]));
+    // When any owner last invited each of them by WhatsApp.
+    const { data: inv } = await supabase.from('unit_inventory_people').select('cleaner_id, invited_at').in('cleaner_id', ids);
+    for (const r of inv || []) {
+      const c = map.get(r.cleaner_id);
+      if (c && r.invited_at && (!c.lastInvitedAt || r.invited_at > c.lastInvitedAt)) c.lastInvitedAt = r.invited_at;
+    }
+    return map;
+  };
+  // What the owner adding someone should know about this WhatsApp number:
+  // whether it is valid, already on this unit's list, and whether that
+  // person already exists (added by someone) and has registered.
+  const lookupPhone = async (raw, ownerUid, listingId) => {
+    const digits = normalizePhone(raw, await ownerCountryCode(ownerUid));
+    if (!digits) return { valid: false };
+    const { data: c, error } = await supabase.from('unit_inventory_cleaners').select('*').eq('phone', digits).maybeSingle();
+    if (error || !c) return { valid: true, phone: digits, exists: false };
+    const people = (await loadPeople(listingId)) || [];
+    const here = people.find(p => p.cleaner_id === c.id && p.enabled);
+    const full = (await cleanersFor([{ cleaner_id: c.id }])).get(c.id) || c;
+    return {
+      valid: true, phone: digits, exists: true, name: c.name || '', registered: !!c.registered_at,
+      invitedAt: full.lastInvitedAt || null, inThisUnit: here ? here.name : '',
+    };
   };
 
   // ── Owner ────────────────────────────────────────────────────────────
@@ -1263,6 +1289,16 @@ module.exports = function createUnitInventoryRouter(deps) {
     });
   });
 
+  // GET /units/:listingId/people/lookup?ownerUid=&phone= — while the
+  // owner types a WhatsApp number: { valid, exists, name, registered,
+  // invitedAt, inThisUnit }. Only an owner of the unit may ask.
+  router.get('/units/:listingId/people/lookup', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const listing = await requireOwnedUnit(res, req.params.listingId, req.query.ownerUid);
+    if (!listing) return;
+    res.json(await lookupPhone(text(req.query.phone, MAX_PHONE), req.query.ownerUid, listing.id));
+  });
+
   // POST /units/:listingId/people — body: { ownerUid, actorName, name,
   // phone? }. Adds a person of the cleaning service with a link of their
   // own. → { person }.
@@ -1281,11 +1317,12 @@ module.exports = function createUnitInventoryRouter(deps) {
       id: 'uip_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       name, phone: text(req.body?.phone, MAX_PHONE), token: newToken(), enabled: true, created_at: now, updated_at: now,
     };
-    // Their WhatsApp number makes them the same cleaner across units
-    // and owners.
+    // Their WhatsApp number (required: invitations and reminders go
+    // there) makes them the same cleaner across units and owners.
     let cleaner = null;
-    const digits = row.phone ? normalizePhone(row.phone, await ownerCountryCode(ownerUid)) : '';
-    if (row.phone && !digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
+    if (!row.phone) return res.status(400).json({ error: 'Write the person\'s WhatsApp number: the invitation and reminders go there.' });
+    const digits = normalizePhone(row.phone, await ownerCountryCode(ownerUid));
+    if (!digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
     if (digits) {
       cleaner = await cleanerForPhone(digits, name);
       if (cleaner) {
@@ -1296,7 +1333,12 @@ module.exports = function createUnitInventoryRouter(deps) {
     const { error } = await supabase.from('unit_inventory_people').insert(row);
     if (error) return sendSupabaseError(res, error);
     await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_add', actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { name } });
-    res.json({ person: personFromDb(row, cleaner) });
+    // An existing cleaner: say so, and whether they've registered.
+    const full = cleaner && !cleaner.created ? (await cleanersFor([row])).get(cleaner.id) : cleaner;
+    res.json({
+      person: personFromDb(row, full),
+      existing: cleaner && !cleaner.created ? { name: cleaner.name || '', registered: !!cleaner.registered_at } : null,
+    });
   });
 
   // POST /people/:id — body: { ownerUid, actorName, action: 'update' |

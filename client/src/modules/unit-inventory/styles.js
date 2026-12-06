@@ -258,6 +258,9 @@ export const UINV_CSS = `
 .uinv-unit-switch{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;flex:1 1 220px;min-width:0;font-weight:700;color:#17313a}
 .uinv-unit-switch select{flex:1 1 200px;min-width:0;max-width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid rgba(47,79,58,.35);background:#fff;font-size:1rem;font-weight:700;color:#1d3a2b}
 .uinv-hub-btn{min-height:44px;white-space:nowrap}
+.uinv-lookup{margin:2px 0 0;padding:8px 10px;border-radius:10px;background:#eef3f1;color:#33545d;font-size:.86rem;font-weight:600;overflow-wrap:anywhere}
+.uinv-lookup-ok{background:#eaf8f0;color:#0b5f3a}
+.uinv-lookup-warn{background:#fff4d6;color:#7a5200}
 .uinv-people-pending{margin:0 0 8px;padding:8px 10px;border-radius:10px;background:#fff4d6;color:#7a5200;font-weight:700;font-size:.88rem}
 .uinv-person-status{font-size:.82rem;font-weight:700;color:#7a5200}
 .uinv-person-status-ok{color:#0b5f3a}

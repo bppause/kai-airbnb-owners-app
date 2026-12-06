@@ -316,8 +316,18 @@ unnoticed.
   owner's own count asks for none, nor does a database without the
   columns.
 - **Cleaning staff across owners, WhatsApp first.** The owner adds each
-  person with their WhatsApp number (unless they tick "No usa WhatsApp
-  (solo enlace)"); numbers are kept as digits with the country code (a
+  person with their WhatsApp number — required: the invitation and
+  reminders go there. While it is typed, the form checks it (`GET
+  /units/:listingId/people/lookup`) and says whether it's a new number,
+  a bad one, already on this unit's list (then it won't save), or a
+  person who already exists — with their name and whether they've
+  completed registration or still need a reminder (and when they were
+  last invited). After saving, the message says the same: invite a new
+  person, remind one who exists but hasn't registered, or just let a
+  registered one know the unit is now on their list. A person who exists
+  and was invited by another owner shows "📲 Ya recibió una invitación …
+  · aún no se registra: envíale un recordatorio" and gets "🔔 Recordarle
+  por WhatsApp" straight away. Numbers are kept as digits with the country code (a
   10-digit number typed without "+" takes the owner's country code).
   The same number added by any owner is the same cleaner
   (`unit_inventory_cleaners`; each unit's person row points to it with
@@ -602,12 +612,13 @@ Mounted at `/api/m/unit-inventory`.
 | `GET …/items/:itemId/photos?first=1` | owner / share link | Only the item's primary (first) photo, for its thumbnail |
 | `POST /units/:listingId/areas/rename` | owner | `{ fromEn, fromEs, toEn, toEs }`: every item in that area moves to the new name (merging with an area of that name) → `{ changed }` |
 | `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
+| `GET /units/:listingId/people/lookup?ownerUid=&phone=` | owner | What's known about a WhatsApp number being added: `{ valid, exists, name, registered, invitedAt, inThisUnit }` |
 | `POST /shared/:token/register` | link holder (a person added by WhatsApp) | `{ name, phone, email? }`: registers once → `{ hubToken, name, phone, email }`; 409 when already registered or the number is someone else's |
 | `POST /cleaner/:token/profile` | the registered cleaner | `{ name, phone, email? }`: changes their details (copied to each owner's list) → `{ cleaner }` |
 | `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
 | `POST /units/:listingId/items/move` | owner | `{ itemIds, toEn, toEs }`: moves those items to that area (existing or new) → `{ changed }` |
 | `PUT /items/:id` | owner | Edit an item's area, description, owner note |
-| `POST /units/:listingId/people` | owner | `{ name, phone? }`: a person with their own link → `{ person }` (with `token`). 503 without the table |
+| `POST /units/:listingId/people` | owner | `{ name, phone }` (WhatsApp required): a person with their own link → `{ person, existing }` — `existing` is `{ name, registered }` when that number already belonged to someone, else null. 503 without the table |
 | `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate\|invited\|reset_registration, name?, phone? }` → `{ person }` (`invited`: the owner tapped the WhatsApp invitation; `reset_registration`: the cleaner registers again) |
 | `POST /units/:listingId/tasks` | owner | `{ text, itemId?, lang }`: a note for the next visit (translated) → `{ task }` |
 | `POST /tasks/:id` | owner | `{ action: archive\|reopen\|delete }` → `{ task }` (null when deleted) |
