@@ -267,12 +267,20 @@ app.use('/api/incidents', incidentsRouter); // legacy alias — drop after clien
 // service's no-login /shared/:token routes — see
 // docs/modules/unit-inventory/README.md.
 const unitInventoryModule = require('./modules/unit-inventory');
-app.use('/api/m/unit-inventory', unitInventoryModule.createRouter({
+const unitInventoryRouter = unitInventoryModule.createRouter({
   supabase, requireSupabaseEnv, sendSupabaseError, auditLog,
   // For telling the owner when the cleaning service proposes an item.
   notificationToDb, sendSpanishEmail, publicAppUrl, escapeHtml, warn,
   getListingOwnerEmails: require('./core/email').getListingOwnerEmails,
-}));
+});
+app.use('/api/m/unit-inventory', unitInventoryRouter);
+// Every 6 hours: remind owners about cleaning staff who haven't
+// registered by WhatsApp yet (each person at most every few days).
+if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+  const runStaffReminders = () => unitInventoryRouter.runStaffReminders().catch(() => {});
+  setTimeout(runStaffReminders, 5 * 60 * 1000).unref?.();
+  setInterval(runStaffReminders, 6 * 3600 * 1000).unref?.();
+}
 
 
 

@@ -354,9 +354,14 @@ create table if not exists public.unit_inventory_cleaners (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- Confirmed by the cleaner when registering, and theirs to change later.
+alter table public.unit_inventory_cleaners add column if not exists email text not null default '';
 alter table public.unit_inventory_people add column if not exists cleaner_id text references public.unit_inventory_cleaners(id) on delete set null;
 -- When the owner last tapped "send by WhatsApp" for this person.
 alter table public.unit_inventory_people add column if not exists invited_at timestamptz;
+-- When the server last reminded the owner that this person hasn't
+-- registered yet (every few days until they do).
+alter table public.unit_inventory_people add column if not exists owner_reminded_at timestamptz;
 create index if not exists idx_unit_inventory_people_cleaner
   on public.unit_inventory_people(cleaner_id);
 

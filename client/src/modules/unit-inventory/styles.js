@@ -241,13 +241,15 @@ export const UINV_CSS = `
 .uinv-video-alert{background:#fff4e5;border:2px solid #e2a53b}
 .uinv-video-alert h2{margin:0 0 4px}
 .uinv-history .uinv-tabs{margin:10px 0}
-.uinv-people{margin-top:12px;padding-top:10px;border-top:1px solid rgba(47,79,58,.14)}
+.uinv-people{margin-top:12px;padding-top:10px;border-top:1px solid rgba(47,79,58,.14);scroll-margin-top:80px}
 .uinv-people h3,.uinv-tasks h3,.uinv-owner-notes h3{margin:10px 0 6px;font-size:1rem}
 .uinv-person{display:grid;gap:6px;padding:8px 10px;margin-bottom:8px;border-radius:12px;background:#fff;border:1px solid rgba(47,79,58,.2)}
 .uinv-person-off{opacity:.7;background:#f5f5f2}
 .uinv-person-head{display:grid;gap:2px;overflow-wrap:anywhere}
 .uinv-person-form{display:grid;gap:4px;margin:6px 0 10px}
 .uinv-register{background:#fffaf0;border-color:#e2b93b}
+.uinv-reg-fields{display:grid;gap:10px}
+.uinv-profile-now{margin:0 0 10px;overflow-wrap:anywhere;line-height:1.5}
 .uinv-hub-list{display:grid;gap:10px}
 .uinv-hub-unit{display:grid;gap:4px}
 .uinv-hub-unit .uinv-btn{margin-top:6px;justify-self:start;min-height:44px}
@@ -256,6 +258,7 @@ export const UINV_CSS = `
 .uinv-unit-switch{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;flex:1 1 220px;min-width:0;font-weight:700;color:#17313a}
 .uinv-unit-switch select{flex:1 1 200px;min-width:0;max-width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid rgba(47,79,58,.35);background:#fff;font-size:1rem;font-weight:700;color:#1d3a2b}
 .uinv-hub-btn{min-height:44px;white-space:nowrap}
+.uinv-people-pending{margin:0 0 8px;padding:8px 10px;border-radius:10px;background:#fff4d6;color:#7a5200;font-weight:700;font-size:.88rem}
 .uinv-person-status{font-size:.82rem;font-weight:700;color:#7a5200}
 .uinv-person-status-ok{color:#0b5f3a}
 a.uinv-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}

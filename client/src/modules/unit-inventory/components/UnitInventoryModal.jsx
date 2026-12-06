@@ -29,7 +29,7 @@ import { AreaNameForm, AreaOrganizer } from "./AreaOrganizer";
 import CheckoutReports from "./Reports";
 import { HistoryList } from "./History";
 import { FunctionCheckEditor } from "./FunctionChecks";
-import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox, LastOpenedLine } from "./OwnerService";
+import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox, LastOpenedLine, notRegistered } from "./OwnerService";
 import { itemsFromCsv } from "../csv";
 import { UINV_CSS } from "../styles";
 
@@ -580,7 +580,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   const jumpTo = (key) => {
     if (key === 'fnFailed' || key === 'batteries') { setTab('reports'); return; }
     if (key === 'missing') setOnlyChanged(true);
-    const id = { proposals: 'uinv-proposals', damages: 'uinv-open-damages', tasksDone: 'uinv-tasks', missing: 'uinv-list-top' }[key];
+    const id = { proposals: 'uinv-proposals', damages: 'uinv-open-damages', tasksDone: 'uinv-tasks', missing: 'uinv-list-top', staff: 'uinv-people' }[key];
     setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
   };
   const copyLink = async () => {
@@ -638,6 +638,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               { key: 'batteries', icon: '🔋', label: T('inboxBatteries'), n: ((lastCheck && lastCheck.functionResults) || []).filter(f => f.batteries).length },
               { key: 'tasksDone', icon: '📝', label: T('inboxTasksDone'), n: (tasks || []).filter(t => t.status === 'done').length },
               { key: 'missing', icon: '▼', label: T('inboxMissing'), n: list.filter(it => it.currentCount < it.baselineCount).length },
+              { key: 'staff', icon: '📲', label: T('inboxStaff'), n: (people || []).filter(notRegistered).length },
             ]} />
             <div id="uinv-proposals"><PendingProposals lang={lang} proposals={proposals} owner actionsFor={proposalActions} /></div>
             <div id="uinv-open-damages">

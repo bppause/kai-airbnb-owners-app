@@ -31,6 +31,19 @@ export default function CleanerHubView({ token }) {
     return () => { live = false; };
   }, [token]);
   const changeLang = (next) => { setLang(next); writeStored(LANG_KEY, next); };
+  // "✏️ Mis datos": null (closed) or the form's { name, email, phone }.
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState({ err: false, text: '' });
+  const saveProfile = async () => {
+    setSaving(true); setNote({ err: false, text: '' });
+    try {
+      const d = await api.post(`${API_BASE}/cleaner/${encodeURIComponent(token)}/profile`, edit);
+      setState(prev => ({ ...prev, cleaner: { ...prev.cleaner, ...d.cleaner } }));
+      setEdit(null); setNote({ err: false, text: T('profileSaved') });
+    } catch (e) { setNote({ err: true, text: e?.message || String(e) }); }
+    finally { setSaving(false); }
+  };
   const shell = (children) => (
     <div className="uinv uinv-page">
       <style>{`body{margin:0;background:#f7f3e9}${UINV_CSS}`}</style>
@@ -66,6 +79,38 @@ export default function CleanerHubView({ token }) {
             <a className="uinv-btn uinv-btn-p" href={`/?inventory=${encodeURIComponent(u.token)}`}>{T('hubOpen')}</a>
           </div>
         ))}
+      </div>
+      <div className="uinv-box uinv-profile" id="uinv-profile">
+        <h2 style={{ margin: 0 }}>{T('profileTitle')}</h2>
+        <p className="uinv-help">{T('profileHelp')}</p>
+        {note.text && <div className={`uinv-msg ${note.err ? 'uinv-msg-err' : 'uinv-msg-ok'}`} style={{ marginBottom: 8 }}>{note.text}</div>}
+        {edit ? (
+          <>
+            <div className="uinv-reg-fields">
+              <label className="uinv-field">{T('yourName')}
+                <input value={edit.name} maxLength={120} autoComplete="name" autoCapitalize="words" onChange={e => setEdit(f => ({ ...f, name: e.target.value }))} />
+              </label>
+              <label className="uinv-field">{T('regPhone')}
+                <input value={edit.phone} maxLength={40} inputMode="tel" autoComplete="tel" onChange={e => setEdit(f => ({ ...f, phone: e.target.value }))} />
+              </label>
+              <label className="uinv-field">{T('regEmail')}
+                <input type="email" value={edit.email} maxLength={200} inputMode="email" autoComplete="email" autoCapitalize="none" onChange={e => setEdit(f => ({ ...f, email: e.target.value }))} />
+              </label>
+            </div>
+            <div className="uinv-row" style={{ marginTop: 10 }}>
+              <button type="button" className="uinv-btn uinv-btn-p" disabled={saving || !edit.name.trim() || !edit.phone.trim()} onClick={saveProfile}>{saving ? '…' : T('save')}</button>
+              <button type="button" className="uinv-btn" disabled={saving} onClick={() => { setEdit(null); setNote({ err: false, text: '' }); }}>{T('cancel')}</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="uinv-profile-now">
+              <strong>{cleaner.name}</strong><br />
+              {cleaner.phone ? `+${cleaner.phone}` : ''}{' · '}{cleaner.email || T('profileNoEmail')}
+            </p>
+            <button type="button" className="uinv-btn" onClick={() => { setNote({ err: false, text: '' }); setEdit({ name: cleaner.name || '', phone: cleaner.phone ? '+' + cleaner.phone : '', email: cleaner.email || '' }); }}>{T('profileEdit')}</button>
+          </>
+        )}
       </div>
       <div className="uinv-box">
         <p className="uinv-help" style={{ marginTop: 0 }}>{T('hubKeep')}</p>
