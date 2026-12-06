@@ -327,6 +327,27 @@ unnoticed.
   card keeps only the steps, and the finish box says it in one line
   ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
   "📋 Ver lo que falta".
+- **Step by step.** The cleaning service's page shows one step at a
+  time (`components/Steps.jsx`): "Paso 2 de 5 · 🔌 Pruebas" and a chip
+  per step with how many are left (✓ when done; none on the last), then
+  "← Atrás" / "Siguiente: …" at the end. The steps follow the visit and
+  only those that apply appear: 📝 the owner's notes, 🔌 the working
+  checks, 🧹 areas and items, 🎥 the video, ✅ finishing (the finish box,
+  this visit's damage reports and proposals). It opens on the first step
+  with something left; finishing a step doesn't move the page, and
+  "📋 Ver lo que falta" (finish box, search bar) goes to the first step
+  with something left. The areas step is one list: each area to confirm
+  shows its ★ items inside and "✓ Todo bien" / "✗ Hay un problema" at its
+  end (an area with no ★ items is its heading and the buttons, with
+  "☐ Ver todos los artículos (n)" to see the rest); areas let off appear
+  only for their ★ items. In the owner's general mode the areas carry no
+  buttons and the one "✓ Revisé todas las áreas" (with the comment) is
+  under the list. "⋯ Más opciones" at the end of each step has the whole
+  inventory (search, views, every item), report a damage, add an item,
+  the history (side pages with "← Volver a los pasos") and "📄 Ver todo en
+  una sola página", the earlier one-page layout (task card, "Lo que te
+  falta", everything at once), remembered on the phone
+  (`kai_inventory_layout`), with "👣 Volver al paso a paso" to go back.
 - **Only what's required, by default.** The cleaning service's page
   opens on what's required: the two views read "★ Lo obligatorio (n)"
   and "📋 Todo el inventario (n)", with a line saying the whole

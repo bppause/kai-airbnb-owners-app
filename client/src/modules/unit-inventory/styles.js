@@ -85,6 +85,30 @@ export const UINV_CSS = `
 .uinv-note-tr-label{color:#48656d;font-size:.82rem;font-weight:700}
 .uinv input.uinv-ro{background:#eef2f1;color:#33545d;border-style:dashed;cursor:default}
 @keyframes uinv-flash{0%,30%{box-shadow:0 0 0 3px #0b7f8c;background:#e6f6f7}100%{box-shadow:0 0 0 0 rgba(11,127,140,0)}}
+/* Step by step (the cleaning service's page, one step at a time). */
+.uinv-steps-top{scroll-margin-top:calc(var(--uinv-top) + 6px)}
+.uinv-steps{margin:0 0 12px}
+.uinv-steps-now{font-size:.9rem;color:#235f72;margin:0 0 6px}
+.uinv-steps-now strong{color:#203f2b}
+.uinv-steps-chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;scrollbar-width:none}
+.uinv-steps-chips::-webkit-scrollbar{display:none}
+.uinv-step-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid #e2b93b;background:#fff;color:#7a5200;font-weight:700;font-size:.85rem;cursor:pointer;white-space:nowrap}
+.uinv-step-done{border-color:#86c5a0;background:#eef8f2;color:#0b5f3a}
+.uinv-step-on{background:#203f2b;border-color:#203f2b;color:#fff}
+.uinv-step-mark{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#fff4d6;color:#7a5200;font-size:.78rem}
+.uinv-step-done .uinv-step-mark{background:#d6efe0;color:#0b5f3a}
+.uinv-step-on .uinv-step-mark{background:rgba(255,255,255,.2);color:#fff}
+.uinv-step-hint{margin:0 0 6px}
+.uinv-step-end{margin-top:16px;display:grid;gap:12px}
+.uinv-step-foot{display:grid;gap:8px}
+.uinv-step-foot .uinv-row{justify-content:space-between}
+.uinv-step-next{flex:1 1 auto;max-width:420px;margin-left:auto}
+.uinv-moremenu{border:1px dashed rgba(47,79,58,.3);border-radius:12px;background:#fff}
+.uinv-moremenu>summary{min-height:44px;display:flex;align-items:center;padding:0 14px;font-weight:700;color:#235f72;cursor:pointer;list-style:none}
+.uinv-moremenu>summary::-webkit-details-marker{display:none}
+.uinv-moremenu-list{display:grid;gap:8px;padding:0 10px 10px}
+.uinv-moremenu-list .uinv-btn{text-align:left}
+.uinv-layout-switch{margin:0 0 10px}
 @media (prefers-reduced-motion:reduce){.uinv-item-flash{animation:none;box-shadow:0 0 0 3px #0b7f8c}}
 .uinv-name{font-weight:700;overflow-wrap:anywhere}
 .uinv-other{font-size:.8rem;color:#5d7a82;overflow-wrap:anywhere}
