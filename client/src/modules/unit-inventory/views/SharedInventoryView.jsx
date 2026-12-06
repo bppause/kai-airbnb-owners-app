@@ -611,7 +611,7 @@ export default function SharedInventoryView({ token }) {
       ? { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasAllHow'),
         n: areasLeft.length, chips: areasLeft.length ? [{ key: 'all', label: T('pendingAreasAllChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] }
       : { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
-        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); goToArea(g.key); } })) },
+        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => { setSearch(''); if (showing === 'required' && plainAreaKeys.has(g.key)) setView('all'); goToArea(g.key); } })) },
     { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
       chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
     { key: 'notes', title: T('pendingNotes', { n: tasksLeft.length }), how: T('pendingNotesHow'),
@@ -793,7 +793,7 @@ export default function SharedInventoryView({ token }) {
           {!needle && (
             <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={openHelp}
               isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
-              onGo={key => { setSearch(''); goToArea(key); }} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
+              onGo={key => { setSearch(''); if (showing === 'required' && plainAreaKeys.has(key)) setView('all'); goToArea(key); }} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
               onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
               onProblem={problemArea} problemOf={problemOf} />
           )}
@@ -806,7 +806,7 @@ export default function SharedInventoryView({ token }) {
               ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
             areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
               : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
-            keepAreas={showing === 'required' && !needle ? plainAreaKeys : undefined} allItems={items}
+            allItems={items}
             areaFooter={needle ? undefined : (g => {
               const full = groupByKey.get(g.key) || g;
               if (isExempt(full)) return null;
@@ -835,7 +835,6 @@ export default function SharedInventoryView({ token }) {
               const showAll = shownAreas.has(g.key);
               return (
                 <div className="uinv-area-foot">
-                  {plainAreaKeys.has(g.key) && showing === 'required' && <span className="uinv-meta" style={{ flex: '1 1 100%' }}>{T('areaNoStarsHint')}</span>}
                   <span className="uinv-meta uinv-area-how">{T(issue ? 'areaFootIssue' : 'areaFootHow')}</span>
                   {canShowAll && (
                     <button type="button" role="switch" aria-checked={showAll} className={`uinv-btn uinv-btn-sm uinv-area-showall${showAll ? ' uinv-on' : ''}`}

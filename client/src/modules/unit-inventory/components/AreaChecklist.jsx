@@ -143,6 +143,7 @@ export function AreaChecklist({ lang, groups, isDone, whoOf, hasIssue, busy, onG
 // `mode` / `onMode(mode)`: one by one ('each') or all at once ('all');
 // no mode choice when `mode` is null (database not updated yet).
 export function AreaRules({ lang, groups, isRequired, busy, onSet, mode = null, onMode }) {
+  const hasStars = (g) => g.items.some(it => it.countRequired);
   // (Each area keeps its own "Sí/No" in either mode.)
   const T = (k, v) => tr(lang, k, v);
   // Its content is only drawn while open (a long list of areas).
@@ -168,13 +169,23 @@ export function AreaRules({ lang, groups, isRequired, busy, onSet, mode = null, 
       <div className="uinv-row" style={{ marginBottom: 8 }}>
         <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy || on.length === groups.length} onClick={() => onSet(groups.filter(g => !isRequired(g)), true)}>{T('areaRulesAllOn')}</button>
         <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy || on.length === 0} onClick={() => onSet(on, false)}>{T('areaRulesAllOff')}</button>
+        {groups.some(hasStars) && (
+          <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy || groups.every(g => isRequired(g) === hasStars(g))}
+            onClick={async () => {
+              // Only the areas with items counted at every checkout (★).
+              const turnOff = groups.filter(g => isRequired(g) && !hasStars(g));
+              const turnOn = groups.filter(g => !isRequired(g) && hasStars(g));
+              if (turnOff.length && !(await onSet(turnOff, false))) return;
+              if (turnOn.length) await onSet(turnOn, true);
+            }}>{T('areaRulesStars')}</button>
+        )}
       </div>
       <ul className="uinv-area-check-list">
         {groups.map(g => {
           const req = isRequired(g);
           return (
             <li key={g.key} className="uinv-area-check-row">
-              <span className="uinv-area-check-name uinv-area-rule-name">{g.label}</span>
+              <span className="uinv-area-check-name uinv-area-rule-name">{g.label}{hasStars(g) ? <small className="uinv-badge uinv-badge-req">★ {g.items.filter(it => it.countRequired).length}</small> : null}</span>
               <button type="button" role="switch" aria-checked={req} aria-label={`${T('areaRulesSwitch')} — ${g.label}`}
                 className={`uinv-btn uinv-btn-sm uinv-area-rule-switch${req ? ' uinv-on' : ''}`} disabled={busy}
                 onClick={() => onSet([g], !req)}>{req ? T('areaRulesYes') : T('areaRulesNo')}</button>
