@@ -348,6 +348,14 @@ unnoticed.
   una sola página", the earlier one-page layout (task card, "Lo que te
   falta", everything at once), remembered on the phone
   (`kai_inventory_layout`), with "👣 Volver al paso a paso" to go back.
+- **Few words, step by step.** Each step says what to do in one line
+  under the chips ("Responde cada nota: “✓ Hecho” o “✗ No se pudo”.")
+  with a "?" opening the guide at that part; the sections then drop their
+  own paragraphs and "?" (`compact`), the general mode's checklist drops
+  the area chips (the areas are listed just above), there is no welcome
+  box, and the greeting is one line ("👋 Hola, Luz"). On either layout a
+  name kept from an earlier visit shows as "👤 Marta · ✏️ Cambiar"
+  instead of the name box.
 - **Only what's required, by default.** The cleaning service's page
   opens on what's required: the two views read "★ Lo obligatorio (n)"
   and "📋 Todo el inventario (n)", with a line saying the whole

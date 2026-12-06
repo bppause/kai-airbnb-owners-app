@@ -45,7 +45,7 @@ export function AreaProblem({ lang, busy, onSave, areaLabel = '' }) {
 // the completed count — the general comment, in mode 'all'. By area,
 // each area also has "✗ Hay un problema" (`onProblem(group, note)`), and
 // `problemOf(key)` is the comment saved for one.
-export function AreaChecklist({ lang, groups, isDone, whoOf, hasIssue, busy, onGo, onAllGood, onUndo, onHelp, mode = 'each', note = '', onNote, onAllGoodAll, onUndoAll, onProblem, problemOf = () => '' }) {
+export function AreaChecklist({ lang, groups, isDone, whoOf, hasIssue, busy, onGo, onAllGood, onUndo, onHelp, mode = 'each', note = '', onNote, onAllGoodAll, onUndoAll, onProblem, problemOf = () => '', compact = false }) {
   const T = (k, v) => tr(lang, k, v);
   const [showDone, setShowDone] = useState(false);
   if (!groups.length) return null;
@@ -67,14 +67,15 @@ export function AreaChecklist({ lang, groups, isDone, whoOf, hasIssue, busy, onG
         <div className="uinv-meter" role="progressbar" aria-valuemin={0} aria-valuemax={groups.length} aria-valuenow={done.length} aria-label={T('areaCheckTitle', { done: done.length, n: groups.length })}>
           <span style={{ width: `${pct}%` }} />
         </div>
-        <p className="uinv-help">{pending.length ? T('areaAllHelp') : (who ? T('areaAllDoneBy', { who }) : T('areasAllDone'))}</p>
-        <div className="uinv-area-chips">
+        {(!compact || !pending.length) && <p className="uinv-help">{pending.length ? T('areaAllHelp') : (who ? T('areaAllDoneBy', { who }) : T('areasAllDone'))}</p>}
+        {/* Step by step the areas are listed just above: no chips. */}
+        {!compact && <div className="uinv-area-chips">
           {groups.map(g => (
             <button key={g.key} type="button" className={`uinv-area-chip${isDone(g.key) ? ' uinv-area-chip-done' : ''}`} onClick={() => onGo(g.key)}>
               <span aria-hidden="true">{isDone(g.key) ? '✓' : '⏳'}</span> {g.label}
             </button>
           ))}
-        </div>
+        </div>}
         {comment}
         {pending.length > 0 ? (
           <button type="button" className={`uinv-btn ${issue ? 'uinv-btn-warn' : 'uinv-btn-ok'} uinv-area-all-btn`} disabled={busy} onClick={onAllGoodAll}>

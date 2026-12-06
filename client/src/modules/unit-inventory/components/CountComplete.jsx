@@ -42,7 +42,7 @@ export function LastCheckLine({ lang, lastCheck }) {
 // `missing` ({ text, action, onAction }) is one line saying what's still
 // left, with a way to the full list ("📋 Lo que te falta"), so the list
 // itself isn't repeated here.
-export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = null, onHelp }) {
+export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, canStart, missing = null, onHelp, compact = false }) {
   const T = (k, v) => tr(lang, k, v);
   const [asking, setAsking] = useState(false);
   const boxRef = useRef(null);
@@ -75,7 +75,7 @@ export function CountComplete({ lang, unsaved, busy, onComplete, damagePrompt, c
     <div className="uinv-box uinv-done uinv-has-tip" ref={boxRef}>
       <HelpTip lang={lang} topic="finish" onHelp={onHelp} />
       <h2>{T('countDoneTitle')}</h2>
-      <p className="uinv-help">{T('countDoneHelp')}</p>
+      {!compact && <p className="uinv-help">{T('countDoneHelp')}</p>}
       {missing && (
         <div className="uinv-missing" role="note">
           <strong>{missing.text}</strong>

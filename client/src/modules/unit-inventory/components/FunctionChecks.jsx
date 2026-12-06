@@ -40,7 +40,7 @@ const photoSubject = (c, n) => ({ id: 'fn:' + c.id, photoCount: n || 0, nameEn: 
 // boxes start empty.
 // `onAllOk()` (optional): "✓ Probé todo y funciona" answers every check
 // not yet answered as working; the person then marks what doesn't.
-export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp, onAllOk }) {
+export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp, onAllOk, compact = false }) {
   const T = (k, v) => tr(lang, k, v);
   const [saving, setSaving] = useState('');
   const done = checks.filter(c => answers[c.id]).length;
@@ -61,7 +61,7 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
           {T('fnProgress', { done, n: checks.length })}{failed ? ` · ${T('fnFailedCount', { n: failed })}` : ''}
         </span>
       </div>
-      <p className="uinv-help">{T('fnHelp')}{checks.some(c => c.usesBatteries) ? ` ${T('fnBatteriesHelp')}` : ''}</p>
+      {!compact && <p className="uinv-help">{T('fnHelp')}{checks.some(c => c.usesBatteries) ? ` ${T('fnBatteriesHelp')}` : ''}</p>}
       {onAllOk && done < checks.length && (
         <div className="uinv-fn-allok">
           <button type="button" className="uinv-btn uinv-btn-ok" disabled={busy || !!saving}

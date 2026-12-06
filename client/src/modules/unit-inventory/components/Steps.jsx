@@ -9,8 +9,9 @@ import React, { useEffect, useRef } from "react";
 import { tr } from "../strings";
 
 // `steps`: [{ key, icon, label, left }]; `current`: a step's key (or a
-// side page such as 'inventory', then no step is highlighted).
-export function StepNav({ lang, steps, current, onGo }) {
+// side page such as 'inventory', then no step is highlighted). `hint`:
+// the step's one line of what to do, with "?" (`onHint`) for the rest.
+export function StepNav({ lang, steps, current, onGo, hint = '', onHint }) {
   const T = (k, v) => tr(lang, k, v);
   const i = steps.findIndex(s => s.key === current);
   const cur = steps[i];
@@ -36,6 +37,12 @@ export function StepNav({ lang, steps, current, onGo }) {
           </button>
         ))}
       </div>
+      {hint && (
+        <p className="uinv-step-line">
+          <span>{hint}</span>
+          {onHint && <button type="button" className="uinv-help-tip uinv-step-help" aria-label={T('helpTipAria')} title={T('helpTipAria')} onClick={onHint}>?</button>}
+        </p>
+      )}
     </nav>
   );
 }

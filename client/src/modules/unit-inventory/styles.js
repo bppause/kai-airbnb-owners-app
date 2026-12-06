@@ -98,7 +98,6 @@ export const UINV_CSS = `
 .uinv-step-mark{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#fff4d6;color:#7a5200;font-size:.78rem}
 .uinv-step-done .uinv-step-mark{background:#d6efe0;color:#0b5f3a}
 .uinv-step-on .uinv-step-mark{background:rgba(255,255,255,.2);color:#fff}
-.uinv-step-hint{margin:0 0 6px}
 .uinv-step-end{margin-top:16px;display:grid;gap:12px}
 .uinv-step-foot{display:grid;gap:8px}
 .uinv-step-foot .uinv-row{justify-content:space-between}
@@ -109,6 +108,11 @@ export const UINV_CSS = `
 .uinv-moremenu-list{display:grid;gap:8px;padding:0 10px 10px}
 .uinv-moremenu-list .uinv-btn{text-align:left}
 .uinv-layout-switch{margin:0 0 10px}
+.uinv-step-line{display:flex;align-items:center;gap:8px;margin:8px 0 0;font-size:.92rem;color:#17313a}
+.uinv-step-line>span{flex:1;min-width:0}
+.uinv-help-tip.uinv-step-help{position:static;flex:none}
+.uinv-hello-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;font-weight:700;color:#203f2b}
+.uinv-hello-line>span{min-width:0}
 @media (prefers-reduced-motion:reduce){.uinv-item-flash{animation:none;box-shadow:0 0 0 3px #0b7f8c}}
 .uinv-name{font-weight:700;overflow-wrap:anywhere}
 .uinv-other{font-size:.8rem;color:#5d7a82;overflow-wrap:anywhere}
