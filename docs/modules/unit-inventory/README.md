@@ -321,11 +321,14 @@ unnoticed.
   inventory is only needed to report something missing or damaged. With
   nothing marked ★, the whole list is folded away behind "📋 Ver todo el
   inventario (n)" (and "Ocultar el inventario" puts it back); the areas
-  are confirmed from the checklist, and going to an area from there
-  unfolds the list. A search always looks through everything.
-- **Areas: checklist, comments, and the owner's choices.** Above the
-  cleaning service's list, "🧾 Áreas revisadas: 2 de 7" (with a bar)
-  lists the areas still to confirm. How they're confirmed is the owner's
+  are confirmed from the checklist (before the video), and going to an
+  area from there unfolds the list. A search always looks through everything.
+- **Areas: checklist, comments, and the owner's choices.** The areas
+  are confirmed last: "🧾 Áreas revisadas: 2 de 7" (with a bar) comes
+  after the list and the working checks, just before the video, and the
+  task card, "Lo que te falta" and the finish box list the areas in that
+  same place (their "Ir" goes to the checklist). It lists the areas
+  still to confirm. How they're confirmed is the owner's
   choice per unit (`unit_inventory_settings.area_mode`, `POST
   /units/:listingId/settings`):
   - **Por área** (`each`, the default): each pending area has "✓ Todo
@@ -448,7 +451,7 @@ unnoticed.
   count); an area counts as checked when all its items are. The ★ view
   (the default when the owner has flagged items) shows only ★ items and
   only the areas that have them; an area to check with no ★ items is
-  confirmed from the "🧾 Áreas" checklist above the list. Beside the
+  confirmed from the "🧾 Áreas" checklist, just before the video. Beside the
   button, a switch "☐ Ver
   todos los artículos (n)" — off by default, per area, not remembered —
   lists every item of that area in the ★ view, so the cleaner can see
