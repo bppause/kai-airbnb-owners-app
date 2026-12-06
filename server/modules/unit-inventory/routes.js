@@ -175,6 +175,8 @@ const DAMAGE_VISIT_WINDOW_MS = 12 * 60 * 60 * 1000;
 // The cleaning service's people with their own link, and the owner's
 // notes for the next visit.
 const MAX_PEOPLE = 20;
+// How often an owner is reminded about cleaning staff who haven't registered.
+const REMIND_EVERY_DAYS = 3;
 const MAX_PHONE = 40;
 const MAX_TASK_TEXT = 500;
 const MAX_OPEN_TASKS = 50;
@@ -1182,11 +1184,55 @@ module.exports = function createUnitInventoryRouter(deps) {
     ({ data } = await find());   // added at the same moment by someone else
     return data || null;
   };
+  // People added before WhatsApp registration existed (or before the
+  // table was created) are linked to their cleaner by their number, so
+  // they too get invited and reminded. Best effort; returns the rows,
+  // updated.
+  const linkExistingPeople = async (people, ownerUid) => {
+    const todo = (people || []).filter(p => 'cleaner_id' in p && !p.cleaner_id && p.phone);
+    if (!todo.length) return people;
+    const cc = await ownerCountryCode(ownerUid);
+    for (const p of todo) {
+      const digits = normalizePhone(p.phone, cc);
+      if (!digits) continue;
+      const c = await cleanerForPhone(digits, p.name);
+      if (!c) return people;   // no table yet
+      if ((people || []).some(o => o.id !== p.id && o.listing_id === p.listing_id && o.cleaner_id === c.id && o.enabled)) continue;
+      const { error } = await supabase.from('unit_inventory_people').update({ cleaner_id: c.id }).eq('id', p.id);
+      if (!error) p.cleaner_id = c.id;
+    }
+    return people;
+  };
+  // A cleaner's name, email and WhatsApp from a form, checked: the name
+  // is required, the email (optional) must look like one, and the number
+  // can't be another cleaner's. → { patch } or { error, status }.
+  const cleanerDetails = async (body, cleaner, ownerUid) => {
+    const name = text(body?.name, MAX_ACTOR) || cleaner.name || '';
+    if (!name) return { error: 'Write your name.' };
+    const email = text(body?.email, 200).toLowerCase();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'That email doesn’t look right.' };
+    let phone = cleaner.phone;
+    if (body && body.phone !== undefined && String(body.phone).trim()) {
+      phone = normalizePhone(body.phone, ownerUid ? await ownerCountryCode(ownerUid) : (String(cleaner.phone || '').startsWith('1') ? '1' : '57'));
+      if (!phone) return { error: 'That WhatsApp number doesn’t look right: include the country code, e.g. +57 300 123 4567.' };
+      if (phone !== cleaner.phone) {
+        const { data: taken } = await supabase.from('unit_inventory_cleaners').select('id').eq('phone', phone).maybeSingle();
+        if (taken && taken.id !== cleaner.id) return { error: 'That WhatsApp number is already registered by someone else.', status: 409 };
+      }
+    }
+    return { patch: { name, email, phone } };
+  };
+  // Their name and number, as confirmed by them, on each owner's list.
+  const copyToPeople = async (cleanerId, patch) => {
+    const pretty = patch.phone ? '+' + patch.phone : '';
+    await supabase.from('unit_inventory_people').update({ name: patch.name, ...(pretty ? { phone: pretty } : {}) }).eq('cleaner_id', cleanerId)
+      .then(() => {}, () => {});
+  };
   // Cleaners by id, for a list of people.
   const cleanersFor = async (people) => {
     const ids = [...new Set((people || []).map(p => p.cleaner_id).filter(Boolean))];
     if (!ids.length) return new Map();
-    const { data, error } = await supabase.from('unit_inventory_cleaners').select('id, registered_at, name').in('id', ids);
+    const { data, error } = await supabase.from('unit_inventory_cleaners').select('*').in('id', ids);
     return new Map((error ? [] : (data || [])).map(c => [c.id, c]));
   };
 
@@ -1209,7 +1255,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       // The working checks; null when the table isn't there yet.
       functionChecks: await (async (fs) => (fs ? functionsForScreen(listing.id, fs) : null))(await loadFunctions(listing.id)),
       // The cleaning service's people and their links; null without the table.
-      people: await (async (ps) => { if (!ps) return null; const cs = await cleanersFor(ps); return ps.map(p => personFromDb(p, cs.get(p.cleaner_id))); })(await loadPeople(listing.id)),
+      people: await (async (ps) => { if (!ps) return null; await linkExistingPeople(ps, listing.owner_uid); const cs = await cleanersFor(ps); return ps.map(p => personFromDb(p, cs.get(p.cleaner_id))); })(await loadPeople(listing.id)),
       // Areas let off confirming at every visit; null without the table.
       areasExempt: ((xs) => (xs ? xs.map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })) : null))(await loadAreaExemptions(listing.id)),
       // Notes for the next visit, open and answered (not archived); null without the table.
@@ -2254,14 +2300,16 @@ module.exports = function createUnitInventoryRouter(deps) {
     const cleaner = (await cleanersFor([person])).get(person.cleaner_id);
     if (!cleaner) return res.status(503).json({ error: 'Registration needs the latest database update.' });
     if (cleaner.registered_at) return res.status(409).json({ error: 'Already registered. Open “Mis apartamentos” from the phone you registered with, or ask the owner to reset your registration.', alreadyRegistered: true });
-    const name = text(req.body?.name, MAX_ACTOR) || person.name;
+    const details = await cleanerDetails(req.body, { ...cleaner, name: cleaner.name || person.name }, listing.owner_uid);
+    if (details.error) return res.status(details.status || 400).json({ error: details.error });
     const now = new Date().toISOString();
     const { data: rows, error } = await supabase.from('unit_inventory_cleaners')
-      .update({ name, registered_at: now, last_seen_at: now, updated_at: now })
+      .update({ ...details.patch, registered_at: now, last_seen_at: now, updated_at: now })
       .eq('id', cleaner.id).is('registered_at', null).select('token');
     if (error) return sendSupabaseError(res, error);
     if (!rows || !rows.length) return res.status(409).json({ error: 'Already registered.', alreadyRegistered: true });
-    res.json({ hubToken: rows[0].token, name, phone: cleaner.phone });
+    await copyToPeople(cleaner.id, details.patch);
+    res.json({ hubToken: rows[0].token, name: details.patch.name, phone: details.patch.phone, email: details.patch.email });
   });
 
   // GET /cleaner/:token — a registered cleaner's own page: every unit
@@ -2291,7 +2339,23 @@ module.exports = function createUnitInventoryRouter(deps) {
       });
     }
     units.sort((a, b) => `${a.tower} ${a.apt}`.localeCompare(`${b.tower} ${b.apt}`, 'es', { numeric: true }));
-    res.json({ cleaner: { name: cleaner.name || '', phone: cleaner.phone }, units });
+    res.json({ cleaner: { name: cleaner.name || '', phone: cleaner.phone, email: cleaner.email || '' }, units });
+  });
+
+  // POST /cleaner/:token/profile — body: { name, email, phone }. The
+  // cleaner changes their own details; their name and number follow on
+  // every owner's list. → { cleaner }.
+  router.post('/cleaner/:token/profile', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const token = text(req.params.token, 200);
+    const { data: cleaner, error } = await supabase.from('unit_inventory_cleaners').select('*').eq('token', token).maybeSingle();
+    if (error || !cleaner || !cleaner.registered_at) return res.status(404).json({ error: 'This page is not active. Open your link from the owner’s WhatsApp message and register again.' });
+    const details = await cleanerDetails(req.body, cleaner, null);
+    if (details.error) return res.status(details.status || 400).json({ error: details.error });
+    const { error: uErr } = await supabase.from('unit_inventory_cleaners').update({ ...details.patch, updated_at: new Date().toISOString() }).eq('id', cleaner.id);
+    if (uErr) return sendSupabaseError(res, uErr);
+    await copyToPeople(cleaner.id, details.patch);
+    res.json({ cleaner: { name: details.patch.name, phone: details.patch.phone, email: details.patch.email } });
   });
 
   router.get('/shared/:token', async (req, res) => {
@@ -2343,7 +2407,8 @@ module.exports = function createUnitInventoryRouter(deps) {
       cleaner: await (async () => {
         if (!listing.person || !listing.person.cleaner_id) return null;
         const c = (await cleanersFor([listing.person])).get(listing.person.cleaner_id);
-        return c ? { registered: !!c.registered_at } : null;
+        // Before registering: the number the owner typed, to confirm.
+        return c ? { registered: !!c.registered_at, ...(c.registered_at ? {} : { phone: c.phone || '' }) } : null;
       })(),
       // Every open damage report (so nothing is reported twice) and those
       // the owner closed in the last week, with how and their answer.
@@ -2890,6 +2955,67 @@ module.exports = function createUnitInventoryRouter(deps) {
     const previous = latest ? Date.parse(latest.created_at) : 0;
     if (Date.now() - previous >= PROPOSAL_NOTIFY_GAP_MS) setImmediate(() => notifyOwnerOfDamage({ listing, damage: result.row, req }));
   });
+
+  // Reminds owners, every few days, about cleaning staff who still
+  // haven't registered (WhatsApp invitations go from the owner's own
+  // phone, so the app can't send them itself): an alert in the app and
+  // an email listing who, with a link to the unit, where each person has
+  // "Recordarle por WhatsApp". A person counts once they've been on the
+  // list a day and the owner hasn't sent an invitation in the last two;
+  // the owner hears about them again after REMIND_EVERY_DAYS. Stops when
+  // they register or are switched off. Run from server/index.js.
+  router.runStaffReminders = async ({ now = Date.now() } = {}) => {
+    const day = 24 * 3600 * 1000;
+    const iso = (ms) => new Date(ms).toISOString();
+    try {
+      const { data: legacy, error: lErr } = await supabase.from('unit_inventory_people').select('*').eq('enabled', true).is('cleaner_id', null);
+      if (lErr) return { reminded: 0 };   // columns not there yet
+      const byListing = new Map();
+      for (const p of (legacy || []).filter(p => p.phone)) byListing.set(p.listing_id, [...(byListing.get(p.listing_id) || []), p]);
+      for (const [listingId, ps] of byListing) {
+        const { data: l } = await supabase.from('listings').select('owner_uid').eq('id', listingId).maybeSingle();
+        if (l) await linkExistingPeople(ps, l.owner_uid);
+      }
+      const { data: people, error } = await supabase.from('unit_inventory_people').select('*').eq('enabled', true);
+      if (error || !people) return { reminded: 0 };
+      const linked = people.filter(p => p.cleaner_id);
+      const cs = await cleanersFor(linked);
+      const due = linked.filter(p => {
+        const c = cs.get(p.cleaner_id);
+        if (!c || c.registered_at) return false;
+        if (p.created_at && p.created_at > iso(now - day)) return false;
+        if (p.invited_at && p.invited_at > iso(now - 2 * day)) return false;
+        return !p.owner_reminded_at || p.owner_reminded_at <= iso(now - REMIND_EVERY_DAYS * day);
+      });
+      const groups = new Map();
+      for (const p of due) groups.set(p.listing_id, [...(groups.get(p.listing_id) || []), p]);
+      let reminded = 0;
+      for (const [listingId, ps] of groups) {
+        const { data: listing } = await supabase.from('listings').select('*').eq('id', listingId).maybeSingle();
+        if (!listing) continue;
+        const names = ps.map(p => p.name).join(', ');
+        const apt = `Apto. ${listing.apt}`;
+        await notifyOwner({
+          listing,
+          title: `📲 Personal sin registrarse — ${apt}`,
+          message: `${names}: aún no se registra(n). Envíale(s) un recordatorio por WhatsApp desde el inventario. / Not registered yet: send a WhatsApp reminder from the inventory.`,
+          lines: [
+            `En el ${apt}, este personal de limpieza aún no se registra: ${names}.`,
+            'Abre el inventario y toca “🔔 Recordarle por WhatsApp” (o “📲 Enviar invitación por WhatsApp”) junto a cada persona. Al registrarse verán todos sus apartamentos en un solo lugar.',
+            '',
+            `In ${apt}, these cleaning staff haven’t registered yet: ${names}. Open the inventory and tap the WhatsApp button next to each person.`,
+          ],
+          links: [{ label: 'Abrir el inventario / Open the inventory', path: `/?unitInventory=${encodeURIComponent(listing.id)}` }],
+        });
+        await supabase.from('unit_inventory_people').update({ owner_reminded_at: iso(now) }).in('id', ps.map(p => p.id));
+        reminded += ps.length;
+      }
+      return { reminded };
+    } catch (e) {
+      warn('Staff reminders failed: ' + (e?.message || e));
+      return { reminded: 0 };
+    }
+  };
 
   return router;
 };

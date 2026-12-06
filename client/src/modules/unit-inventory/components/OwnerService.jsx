@@ -22,6 +22,8 @@ const itemName = (lang, items, id) => {
   const it = id ? items.find(x => x.id === id) : null;
   return it ? primaryText(lang, it.nameEn, it.nameEs) : '';
 };
+// Someone added by WhatsApp who hasn't registered yet (and is switched on).
+export const notRegistered = (p) => p.enabled && p.whatsapp && !p.registeredAt;
 // Digits for a wa.me link ("+57 300 123 4567" → "573001234567").
 const waDigits = (phone) => String(phone || '').replace(/\D/g, '');
 
@@ -43,7 +45,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
   const message = (p) => {
     const v = { name: p.name, apt: unitName, url: urlFor(p), owner: ownerName || '' };
     if (!p.whatsapp) return tr('es-CO', 'personShareText', v);
-    return tr('es-CO', p.registeredAt ? 'personAddedText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
+    return tr('es-CO', p.registeredAt ? 'personAddedText' : p.invitedAt ? 'personRemindText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
   };
   const status = (p) => {
     if (!p.whatsapp) return '';
@@ -84,6 +86,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
     <div className="uinv-people" id="uinv-people">
       <h3>{T('peopleTitle')}</h3>
       <p className="uinv-help">{T('peopleHelp')}</p>
+      {people.filter(notRegistered).length > 0 && <p className="uinv-people-pending" role="note">{T('peoplePending', { n: people.filter(notRegistered).length })}</p>}
       {people.map(p => (
         <div key={p.id} className={`uinv-person${p.enabled ? '' : ' uinv-person-off'}`}>
           <div className="uinv-person-head">
@@ -98,7 +101,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
             <div className="uinv-row">
               {p.enabled && p.phone && (
                 <a className="uinv-btn uinv-btn-sm uinv-btn-p" href={waHref(p)} target="_blank" rel="noopener noreferrer"
-                  onClick={() => { if (p.whatsapp && onInvited) onInvited(p); }}>{T(p.whatsapp && !p.registeredAt ? 'personInvite' : 'personWhatsapp')}</a>
+                  onClick={() => { if (p.whatsapp && onInvited) onInvited(p); }}>{T(!p.whatsapp || p.registeredAt ? 'personWhatsapp' : p.invitedAt ? 'personRemind' : 'personInvite')}</a>
               )}
               {p.enabled && <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => copy(p)}>{copied === p.id ? T('linkCopied') : T('linkCopy')}</button>}
               <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => startEdit(p)}>{T('edit')}</button>

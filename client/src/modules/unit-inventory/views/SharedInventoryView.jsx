@@ -99,7 +99,7 @@ export default function SharedInventoryView({ token }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [myHub, state.cleaner && state.cleaner.registered]);
   // Registering from a personal WhatsApp link: { name, busy, err, done }.
-  const [reg, setReg] = useState({ name: '', busy: false, err: '', done: null });
+  const [reg, setReg] = useState({ name: '', email: '', phone: null, busy: false, err: '', done: null });
   const [search, setSearch] = useState('');
   // Areas whose every item is shown in the ★ view ("Ver todos los
   // artículos" by the area's button), by key. Off by default.
@@ -657,17 +657,30 @@ export default function SharedInventoryView({ token }) {
       {person && cleaner && !cleaner.registered && !reg.done ? (
         <div className="uinv-box uinv-register" id="uinv-register">
           <h2 style={{ margin: 0 }}>{T('regTitle')}</h2>
-          <p className="uinv-help">{T('regHelp')}</p>
-          <label className="uinv-field">{T('yourName')}
-            <input value={reg.name || person.name} maxLength={120} autoComplete="name" autoCapitalize="words"
-              onChange={e => setReg(r => ({ ...r, name: e.target.value, err: '' }))} />
-          </label>
+          <p className="uinv-help">{T('regHelp')} {T('regConfirm')}</p>
+          <div className="uinv-reg-fields">
+            <label className="uinv-field">{T('yourName')}
+              <input value={reg.name || person.name} maxLength={120} autoComplete="name" autoCapitalize="words"
+                onChange={e => setReg(r => ({ ...r, name: e.target.value, err: '' }))} />
+            </label>
+            <label className="uinv-field">{T('regPhone')}
+              <input value={reg.phone !== null ? reg.phone : (cleaner.phone ? '+' + cleaner.phone : '')} maxLength={40} inputMode="tel" autoComplete="tel"
+                onChange={e => setReg(r => ({ ...r, phone: e.target.value, err: '' }))} />
+            </label>
+            <label className="uinv-field">{T('regEmail')}
+              <input type="email" value={reg.email} maxLength={200} inputMode="email" autoComplete="email" autoCapitalize="none"
+                onChange={e => setReg(r => ({ ...r, email: e.target.value, err: '' }))} />
+            </label>
+          </div>
           {reg.err && <div className="uinv-msg uinv-msg-err" style={{ marginTop: 8 }}>{reg.err}</div>}
           <button type="button" className="uinv-btn uinv-btn-p" style={{ marginTop: 10 }} disabled={reg.busy || !(reg.name || person.name).trim()}
             onClick={async () => {
               setReg(r => ({ ...r, busy: true, err: '' }));
               try {
-                const d = await api.post(`${base}/register`, { name: (reg.name || person.name).trim() });
+                const d = await api.post(`${base}/register`, {
+                  name: (reg.name || person.name).trim(), email: reg.email.trim(),
+                  phone: (reg.phone !== null ? reg.phone : (cleaner.phone ? '+' + cleaner.phone : '')).trim(),
+                });
                 writeStored(HUB_KEY, d.hubToken);
                 setReg(r => ({ ...r, busy: false, done: d }));
                 setState(prev => ({ ...prev, cleaner: { registered: true } }));
