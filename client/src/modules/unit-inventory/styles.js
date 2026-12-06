@@ -247,6 +247,17 @@ export const UINV_CSS = `
 .uinv-person-off{opacity:.7;background:#f5f5f2}
 .uinv-person-head{display:grid;gap:2px;overflow-wrap:anywhere}
 .uinv-person-form{display:grid;gap:4px;margin:6px 0 10px}
+.uinv-register{background:#fffaf0;border-color:#e2b93b}
+.uinv-hub-list{display:grid;gap:10px}
+.uinv-hub-unit{display:grid;gap:4px}
+.uinv-hub-unit .uinv-btn{margin-top:6px;justify-self:start;min-height:44px}
+.uinv-hub-notes{font-weight:700;color:#7a5200;font-size:.88rem}
+.uinv-hub-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:4px 0 12px}
+.uinv-unit-switch{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;flex:1 1 220px;min-width:0;font-weight:700;color:#17313a}
+.uinv-unit-switch select{flex:1 1 200px;min-width:0;max-width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid rgba(47,79,58,.35);background:#fff;font-size:1rem;font-weight:700;color:#1d3a2b}
+.uinv-hub-btn{min-height:44px;white-space:nowrap}
+.uinv-person-status{font-size:.82rem;font-weight:700;color:#7a5200}
+.uinv-person-status-ok{color:#0b5f3a}
 a.uinv-btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .uinv-tasks{background:#fbf8ef;border-color:#e2cf94}
 .uinv-owner-notes{background:#fbf8ef;border-color:#e2b93b}

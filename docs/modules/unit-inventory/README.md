@@ -315,6 +315,32 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Cleaning staff across owners, WhatsApp first.** The owner adds each
+  person with their WhatsApp number (unless they tick "No usa WhatsApp
+  (solo enlace)"); numbers are kept as digits with the country code (a
+  10-digit number typed without "+" takes the owner's country code).
+  The same number added by any owner is the same cleaner
+  (`unit_inventory_cleaners`; each unit's person row points to it with
+  `cleaner_id`). "📲 Enviar invitación por WhatsApp" opens the owner's
+  own WhatsApp with a ready message and that unit's personal link (noted
+  as `invited_at`; the row reads "⏳ Falta enviarle la invitación" →
+  "📲 Invitación enviada … · aún no se registra" → "✓ Se registró …").
+  On her link the cleaner taps "Registrarme" (`POST
+  /shared/:token/register`, once): her phone gets her own page "🏠 Mis
+  apartamentos" (`/?cleaner=<token>`, `GET /cleaner/:token`) listing
+  every unit she is switched on for, across owners — owner, last
+  complete count, open notes — each opening that unit's inventory, and
+  a button to save the page in a WhatsApp message to herself. On each
+  unit's inventory page her phone also shows "🏠 Mis apartamentos" and,
+  with more than one unit, a "Tus apartamentos (n):" switcher (with each
+  unit's open notes) that opens another unit's inventory directly. No owner
+  ever gets that token, and an owner's link never shows other owners'
+  units. After registering, a number added by another owner just appears
+  in her list, and their message says so. If she changes phones (or
+  someone else registered), any owner of hers can "Reiniciar registro":
+  the old page stops and she registers again from a link. Without the
+  table, people work unit by unit as before. Messages are sent from the
+  owner's own WhatsApp (no WhatsApp Business account needed).
 - **When the checklist was last opened.** Opening the cleaning-service
   page stamps who opened it: a person's own link sets their
   `last_seen_at`; the unit's general link sets `last_opened_at` and
@@ -543,6 +569,7 @@ is missing. That file is generated from the inventory section of
 | `unit_inventory_damages` | Damage reports: description, area / item / spot, photos (JPEG data URLs), who and when, the completed count they belong to (`check_id`), `open` or `resolved`, and how the owner closed it (`resolution`, `owner_reply`; read without them on a database not yet updated). A missing table reads as no damage; only reporting fails. |
 | `unit_inventory_proposals` | Items proposed through the share link: `pending`, `approved` (with the `item_id` created) or `rejected`. Decided rows are kept. A missing table reads as no proposals; only proposing fails. |
 | `unit_inventory_area_rules` | Areas the owner let off confirming at each visit (`confirm_required` false), by listing and bilingual area name. No row means required. A missing table means every area is required. |
+| `unit_inventory_cleaners` | A cleaning-service person across owners, by WhatsApp number (`phone`, digits with country code, unique): name, `token` of their "Mis apartamentos" page, `registered_at`, `last_seen_at`. `unit_inventory_people.cleaner_id` links each unit's person to them; `invited_at` notes the last WhatsApp invitation. |
 | `unit_inventory_links` | One share link per unit: token, whether it is enabled, and when it was last opened (`last_opened_at`, `last_opened_name`). Kept off `listings` because listing rows are returned to every signed-in user. |
 
 ## API
@@ -557,10 +584,12 @@ Mounted at `/api/m/unit-inventory`.
 | `GET …/items/:itemId/photos?first=1` | owner / share link | Only the item's primary (first) photo, for its thumbnail |
 | `POST /units/:listingId/areas/rename` | owner | `{ fromEn, fromEs, toEn, toEs }`: every item in that area moves to the new name (merging with an area of that name) → `{ changed }` |
 | `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
+| `POST /shared/:token/register` | link holder (a person added by WhatsApp) | `{ name }`: registers once → `{ hubToken, name, phone }`; 409 when already registered |
+| `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
 | `POST /units/:listingId/items/move` | owner | `{ itemIds, toEn, toEs }`: moves those items to that area (existing or new) → `{ changed }` |
 | `PUT /items/:id` | owner | Edit an item's area, description, owner note |
 | `POST /units/:listingId/people` | owner | `{ name, phone? }`: a person with their own link → `{ person }` (with `token`). 503 without the table |
-| `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate, name?, phone? }` → `{ person }` |
+| `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate\|invited\|reset_registration, name?, phone? }` → `{ person }` (`invited`: the owner tapped the WhatsApp invitation; `reset_registration`: the cleaner registers again) |
 | `POST /units/:listingId/tasks` | owner | `{ text, itemId?, lang }`: a note for the next visit (translated) → `{ task }` |
 | `POST /tasks/:id` | owner | `{ action: archive\|reopen\|delete }` → `{ task }` (null when deleted) |
 | `GET/POST/DELETE /units/:listingId/functions/:checkId/photos[/:photoId]` | owner | A check's example photos (`?first=1`: the first only), at most 3 |

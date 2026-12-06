@@ -41,6 +41,8 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions, notes }
           'Type your name under “Your name”. It is saved with your changes so the owner knows who checked.'),
         pick('No necesitas cuenta ni contraseña: este enlace es solo para este apartamento.',
           'You don’t need an account or password: this link is only for this apartment.'),
+        pick('Si el propietario te agregó con tu WhatsApp, toca “Registrarme” la primera vez: en “🏠 Mis apartamentos” verás todos los apartamentos que limpias, de todos los propietarios. Guarda esa página en tu WhatsApp con “📲 Guardar este enlace en mi WhatsApp”.',
+          'If the owner added you with your WhatsApp, tap “Register” the first time: “🏠 My apartments” shows every apartment you clean, for every owner. Save that page in your WhatsApp with “📲 Save this link in my WhatsApp”.'),
       ],
     },
     {

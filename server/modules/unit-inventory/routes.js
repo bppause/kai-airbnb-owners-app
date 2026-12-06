@@ -315,14 +315,32 @@ const damageFromDb = (r, withPhotos = false) => ({
   ownerReply: r.owner_reply || '',
 });
 
-const personFromDb = (r) => ({
+// `cleaner` (optional): their row in unit_inventory_cleaners, for whether
+// they have registered. Never its token — that page is theirs alone.
+const personFromDb = (r, cleaner = null) => ({
   id: r.id,
   name: r.name || '',
   phone: r.phone || '',
   token: r.token,
   enabled: !!r.enabled,
   lastSeenAt: r.last_seen_at || null,
+  invitedAt: r.invited_at || null,
+  whatsapp: !!r.cleaner_id,
+  registeredAt: (cleaner && cleaner.registered_at) || null,
 });
+
+// A WhatsApp number as digits with the country code ("+57 300 123 4567"
+// → "573001234567"). A 10-digit number written without "+" takes the
+// owner's country code. '' when it can't be a phone number.
+const COUNTRY_CODES = { colombia: '57', 'united states': '1', usa: '1', 'estados unidos': '1', mexico: '52', 'méxico': '52', spain: '34', 'españa': '34', canada: '1', 'canadá': '1' };
+const normalizePhone = (raw, cc = '57') => {
+  const str = String(raw || '').trim();
+  let d = str.replace(/\D/g, '');
+  if (!d) return '';
+  if (!str.startsWith('+') && d.startsWith('00')) d = d.slice(2);
+  else if (!str.startsWith('+') && d.length === 10 && cc) d = cc + d;
+  return d.length >= 8 && d.length <= 15 ? d : '';
+};
 
 const taskFromDb = (r) => ({
   id: r.id,
@@ -1142,6 +1160,36 @@ module.exports = function createUnitInventoryRouter(deps) {
   };
   const newToken = () => crypto.randomBytes(24).toString('base64url');
 
+  // ── Cleaners across owners ─────────────────────────────────────────
+  // The owner's country code, for numbers typed without one.
+  const ownerCountryCode = async (ownerUid) => {
+    try {
+      const { data } = await supabase.from('app_users').select('country').eq('uid', String(ownerUid)).maybeSingle();
+      return COUNTRY_CODES[String(data?.country || 'Colombia').trim().toLowerCase()] || '57';
+    } catch (_e) { return '57'; }
+  };
+  // The cleaner with this WhatsApp number, added if new; null without
+  // the table (then people work unit by unit, as before).
+  const cleanerForPhone = async (phone, name) => {
+    const find = () => supabase.from('unit_inventory_cleaners').select('*').eq('phone', phone).maybeSingle();
+    let { data, error } = await find();
+    if (error) return null;
+    if (data) return data;
+    const now = new Date().toISOString();
+    const row = { id: 'ucl_' + uuidv4().slice(0, 12), phone, name: name || '', token: newToken(), created_at: now, updated_at: now };
+    const ins = await supabase.from('unit_inventory_cleaners').insert(row);
+    if (!ins.error) return row;
+    ({ data } = await find());   // added at the same moment by someone else
+    return data || null;
+  };
+  // Cleaners by id, for a list of people.
+  const cleanersFor = async (people) => {
+    const ids = [...new Set((people || []).map(p => p.cleaner_id).filter(Boolean))];
+    if (!ids.length) return new Map();
+    const { data, error } = await supabase.from('unit_inventory_cleaners').select('id, registered_at, name').in('id', ids);
+    return new Map((error ? [] : (data || [])).map(c => [c.id, c]));
+  };
+
   // ── Owner ────────────────────────────────────────────────────────────
 
   // GET /units/:listingId?ownerUid= — the unit's items, its share link,
@@ -1161,7 +1209,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       // The working checks; null when the table isn't there yet.
       functionChecks: await (async (fs) => (fs ? functionsForScreen(listing.id, fs) : null))(await loadFunctions(listing.id)),
       // The cleaning service's people and their links; null without the table.
-      people: ((ps) => (ps ? ps.map(personFromDb) : null))(await loadPeople(listing.id)),
+      people: await (async (ps) => { if (!ps) return null; const cs = await cleanersFor(ps); return ps.map(p => personFromDb(p, cs.get(p.cleaner_id))); })(await loadPeople(listing.id)),
       // Areas let off confirming at every visit; null without the table.
       areasExempt: ((xs) => (xs ? xs.map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })) : null))(await loadAreaExemptions(listing.id)),
       // Notes for the next visit, open and answered (not archived); null without the table.
@@ -1187,10 +1235,22 @@ module.exports = function createUnitInventoryRouter(deps) {
       id: 'uip_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       name, phone: text(req.body?.phone, MAX_PHONE), token: newToken(), enabled: true, created_at: now, updated_at: now,
     };
+    // Their WhatsApp number makes them the same cleaner across units
+    // and owners.
+    let cleaner = null;
+    const digits = row.phone ? normalizePhone(row.phone, await ownerCountryCode(ownerUid)) : '';
+    if (row.phone && !digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
+    if (digits) {
+      cleaner = await cleanerForPhone(digits, name);
+      if (cleaner) {
+        if (people.some(p => p.cleaner_id === cleaner.id && p.enabled)) return res.status(400).json({ error: 'That WhatsApp number is already in this unit\'s list.' });
+        row.cleaner_id = cleaner.id;
+      }
+    }
     const { error } = await supabase.from('unit_inventory_people').insert(row);
     if (error) return sendSupabaseError(res, error);
     await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_add', actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { name } });
-    res.json({ person: personFromDb(row) });
+    res.json({ person: personFromDb(row, cleaner) });
   });
 
   // POST /people/:id — body: { ownerUid, actorName, action: 'update' |
@@ -1206,17 +1266,39 @@ module.exports = function createUnitInventoryRouter(deps) {
     const listing = await requireOwnedUnit(res, person.listing_id, ownerUid);
     if (!listing) return;
     const patch = { updated_at: new Date().toISOString() };
+    let cleaner = person.cleaner_id ? (await cleanersFor([person])).get(person.cleaner_id) || null : null;
     if (action === 'update') {
       const name = text(req.body?.name, MAX_ACTOR);
       if (!name) return res.status(400).json({ error: 'Write the person\'s name.' });
       patch.name = name; patch.phone = text(req.body?.phone, MAX_PHONE);
+      const digits = patch.phone ? normalizePhone(patch.phone, await ownerCountryCode(ownerUid)) : '';
+      if (patch.phone && !digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
+      if (!digits) { if ('cleaner_id' in person) { patch.cleaner_id = null; cleaner = null; } }
+      else {
+        const c = await cleanerForPhone(digits, name);
+        if (c && c.id !== person.cleaner_id) {
+          const others = (await loadPeople(person.listing_id)) || [];
+          if (others.some(p => p.id !== person.id && p.cleaner_id === c.id && p.enabled)) return res.status(400).json({ error: 'That WhatsApp number is already in this unit\'s list.' });
+          patch.cleaner_id = c.id; cleaner = c;
+        }
+      }
     } else if (action === 'disable' || action === 'enable') patch.enabled = action === 'enable';
     else if (action === 'regenerate') { patch.token = newToken(); patch.enabled = true; }
+    else if (action === 'invited') patch.invited_at = new Date().toISOString();
+    else if (action === 'reset_registration') {
+      // Their phone was lost, or someone else registered: the old page
+      // stops working and they register again from one of their links.
+      if (!cleaner) return res.status(400).json({ error: 'This person has no WhatsApp registration.' });
+      const cPatch = { registered_at: null, token: newToken(), updated_at: patch.updated_at };
+      const { error: cErr } = await supabase.from('unit_inventory_cleaners').update(cPatch).eq('id', cleaner.id);
+      if (cErr) return sendSupabaseError(res, cErr);
+      cleaner = { ...cleaner, ...cPatch };
+    }
     else return res.status(400).json({ error: 'Unknown action.' });
     const { error } = await supabase.from('unit_inventory_people').update(patch).eq('id', person.id);
     if (error) return sendSupabaseError(res, error);
-    await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_' + action, actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', before: { name: person.name }, after: { name: patch.name || person.name } });
-    res.json({ person: personFromDb({ ...person, ...patch }) });
+    if (action !== 'invited') await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_' + action, actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', before: { name: person.name }, after: { name: patch.name || person.name } });
+    res.json({ person: personFromDb({ ...person, ...patch }, cleaner) });
   });
 
   // GET /units/:listingId/functions/:checkId/photos?ownerUid=&first= — a
@@ -2133,8 +2215,8 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!link && t) {
       // A database without the people table reads as no such person.
       const { data: p } = await supabase.from('unit_inventory_people')
-        .select('id, listing_id, name, enabled').eq('token', t).maybeSingle();
-      if (p) { person = { id: p.id, name: p.name || '' }; link = { listing_id: p.listing_id, enabled: p.enabled }; }
+        .select('*').eq('token', t).maybeSingle();
+      if (p) { person = { id: p.id, name: p.name || '', cleaner_id: p.cleaner_id || null }; link = { listing_id: p.listing_id, enabled: p.enabled }; }
     }
     // One answer for an unknown link and a switched-off one, so the
     // response doesn't confirm which tokens ever existed.
@@ -2156,6 +2238,62 @@ module.exports = function createUnitInventoryRouter(deps) {
   // its items, when it was last counted in full, and the items proposed
   // through the link that still wait for the owner. Nothing about the
   // owner or the history.
+  // POST /shared/:token/register — body: { name }. A person added by
+  // WhatsApp number registers from one of their own links: confirms
+  // their name and gets the token of their "Mis apartamentos" page,
+  // which lists every unit any owner added them to. Only once: after
+  // that, an owner can reset it (a lost phone) and they register again.
+  // → { hubToken, name, phone } (their own number, to save the page in
+  // their WhatsApp).
+  router.post('/shared/:token/register', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const listing = await unitForToken(res, req.params.token);
+    if (!listing) return;
+    const person = listing.person;
+    if (!person || !person.cleaner_id) return res.status(400).json({ error: 'This link is not a personal WhatsApp link.' });
+    const cleaner = (await cleanersFor([person])).get(person.cleaner_id);
+    if (!cleaner) return res.status(503).json({ error: 'Registration needs the latest database update.' });
+    if (cleaner.registered_at) return res.status(409).json({ error: 'Already registered. Open “Mis apartamentos” from the phone you registered with, or ask the owner to reset your registration.', alreadyRegistered: true });
+    const name = text(req.body?.name, MAX_ACTOR) || person.name;
+    const now = new Date().toISOString();
+    const { data: rows, error } = await supabase.from('unit_inventory_cleaners')
+      .update({ name, registered_at: now, last_seen_at: now, updated_at: now })
+      .eq('id', cleaner.id).is('registered_at', null).select('token');
+    if (error) return sendSupabaseError(res, error);
+    if (!rows || !rows.length) return res.status(409).json({ error: 'Already registered.', alreadyRegistered: true });
+    res.json({ hubToken: rows[0].token, name, phone: cleaner.phone });
+  });
+
+  // GET /cleaner/:token — a registered cleaner's own page: every unit
+  // they're switched on for, across owners, with its last complete count
+  // and the owner's open notes, each opening that unit's inventory.
+  router.get('/cleaner/:token', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const token = text(req.params.token, 200);
+    const { data: cleaner, error } = await supabase.from('unit_inventory_cleaners').select('*').eq('token', token).maybeSingle();
+    if (error || !cleaner || !cleaner.registered_at) return res.status(404).json({ error: 'This page is not active. Open your link from the owner’s WhatsApp message and register again.' });
+    supabase.from('unit_inventory_cleaners').update({ last_seen_at: new Date().toISOString() }).eq('id', cleaner.id).then(() => {}, () => {});
+    const { data: people } = await supabase.from('unit_inventory_people').select('*').eq('cleaner_id', cleaner.id).eq('enabled', true);
+    const ids = [...new Set((people || []).map(p => p.listing_id))];
+    const { data: listings } = ids.length
+      ? await supabase.from('listings').select('id, apt, tower, owner').in('id', ids)
+      : { data: [] };
+    const byId = new Map((listings || []).map(l => [l.id, l]));
+    const units = [];
+    for (const p of people || []) {
+      const l = byId.get(p.listing_id);
+      if (!l) continue;
+      const last = await loadLastCheck(l.id);
+      const tasks = (await loadTasks(l.id, ['open'])) || [];
+      units.push({
+        token: p.token, apt: l.apt || '', tower: l.tower || '', owner: l.owner || '',
+        lastCheckAt: last ? last.createdAt : null, openNotes: tasks.length,
+      });
+    }
+    units.sort((a, b) => `${a.tower} ${a.apt}`.localeCompare(`${b.tower} ${b.apt}`, 'es', { numeric: true }));
+    res.json({ cleaner: { name: cleaner.name || '', phone: cleaner.phone }, units });
+  });
+
   router.get('/shared/:token', async (req, res) => {
     if (!requireSupabaseEnv(res)) return;
     const listing = await unitForToken(res, req.params.token);
@@ -2200,6 +2338,13 @@ module.exports = function createUnitInventoryRouter(deps) {
       areasExempt: ((await loadAreaExemptions(listing.id)) || []).map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })),
       // Whose link this is (their name is used for everything they do).
       person: listing.person ? { name: listing.person.name } : null,
+      // A person added by WhatsApp number: whether they have registered
+      // (then "Mis apartamentos" lists all their units, on their phone).
+      cleaner: await (async () => {
+        if (!listing.person || !listing.person.cleaner_id) return null;
+        const c = (await cleanersFor([listing.person])).get(listing.person.cleaner_id);
+        return c ? { registered: !!c.registered_at } : null;
+      })(),
       // Every open damage report (so nothing is reported twice) and those
       // the owner closed in the last week, with how and their answer.
       openDamages: (await loadDamages(listing.id, q => q.eq('status', 'open'))).map(r => damageFromDb(r)),

@@ -326,6 +326,11 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
     setPeople(prev => [...(prev || []), d.person]);
   }, T('personSaved'));
+  // The owner tapped "send by WhatsApp": noted quietly (no message).
+  const personInvited = (person) => {
+    api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action: 'invited' })
+      .then(d => setPeople(prev => (prev || []).map(p => (p.id === person.id ? d.person : p))), () => {});
+  };
   const personAction = (person, action, fields = {}) => ownerCall(async () => {
     const d = await api.post(`${API_BASE}/people/${encodeURIComponent(person.id)}`, { ...who, action, ...fields });
     setPeople(prev => (prev || []).map(p => (p.id === person.id ? d.person : p)));
@@ -684,8 +689,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               )}
               {people === null
                 ? <p className="uinv-help" style={{ marginTop: 10 }}>{T('peopleNeedsUpdate')}</p>
-                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy}
-                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} />}
+                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
+                    urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} />}
             </div>
 
             <div className="uinv-row" style={{ marginBottom: 10 }}>

@@ -900,6 +900,29 @@ create table if not exists public.unit_inventory_people (
 create index if not exists idx_unit_inventory_people_listing
   on public.unit_inventory_people(listing_id, created_at);
 
+-- A person of a cleaning service across every owner and unit, known by
+-- their WhatsApp number (digits with the country code, e.g.
+-- 573001234567). Each owner still adds them to their own units
+-- (unit_inventory_people, linked here by cleaner_id); the same number
+-- added by another owner is the same cleaner. When they register from
+-- one of their links (registered_at), their phone gets `token`: a private
+-- page listing all their units, which no owner ever sees.
+create table if not exists public.unit_inventory_cleaners (
+  id text primary key,
+  phone text not null unique,
+  name text not null default '',
+  token text not null unique,
+  registered_at timestamptz,
+  last_seen_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.unit_inventory_people add column if not exists cleaner_id text references public.unit_inventory_cleaners(id) on delete set null;
+-- When the owner last tapped "send by WhatsApp" for this person.
+alter table public.unit_inventory_people add column if not exists invited_at timestamptz;
+create index if not exists idx_unit_inventory_people_cleaner
+  on public.unit_inventory_people(cleaner_id);
+
 -- The owner's notes for the next visit ("Cambié las pilas del control
 -- Niños, verifica"), optionally about one item. Written in the owner's
 -- language (text_lang) and translated into the other (text_translation)
@@ -971,6 +994,7 @@ alter table public.unit_inventory_videos disable row level security;
 alter table public.unit_inventory_function_checks disable row level security;
 alter table public.unit_inventory_function_results disable row level security;
 alter table public.unit_inventory_people disable row level security;
+alter table public.unit_inventory_cleaners disable row level security;
 alter table public.unit_inventory_tasks disable row level security;
 alter table public.unit_inventory_area_rules disable row level security;
 
