@@ -327,6 +327,24 @@ unnoticed.
   card keeps only the steps, and the finish box says it in one line
   ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
   "📋 Ver lo que falta".
+- **Each person's own visit.** Everyone who opens the checklist does
+  their own visit: what they type and confirm
+  (`unit_inventory_visit_items`, keyed by `visitor`: `p:<person id>` for a
+  personal link, `n:<name>` — lower-case, spaces collapsed — for the
+  unit's general link), their working-check answers, proof photos, video
+  and damage reports of the visit (a `visitor` column on each), and their
+  answers to the owner's notes (`unit_inventory_task_answers`: each person
+  answers every note; the note shows the owner the latest answer, and
+  "Volver a pedir" asks everyone again) stay theirs until they complete
+  the count. Then their counts and notes become the unit's (with the
+  usual history events), the visit becomes a report everyone sees in the
+  history, and their visit is cleared; nobody else's is touched. Each item
+  shows the last count done, who and when ("Último conteo: 5 — Marta, 5
+  dic…", `lastCount` / `lastBy` / `lastAt`), and the person enters their
+  own. Open damage reports and proposals stay shared (nothing is reported
+  twice). The page sends `?name=` with its reads on the general link. A
+  database without the update (`perVisitor` false) keeps one shared visit,
+  as before.
 - **Fine unless reported.** On the cleaning service's page everything
   counts as fine unless reported. The apartment has one question,
   "🏠 ¿Todo bien en el apartamento?" (`ApartmentCheck`, id
@@ -698,6 +716,8 @@ is missing. That file is generated from the inventory section of
 | `unit_inventory_area_rules` | Areas the owner let off confirming at each visit (`confirm_required` false), by listing and bilingual area name. No row means required. A missing table means every area is required. |
 | `unit_inventory_settings` | Per-unit settings: `area_mode` (`each` by area, or `all` general). No row means `each`. |
 | `unit_inventory_cleaners` | A cleaning-service person across owners, by WhatsApp number (`phone`, digits with country code, unique): name, `email`, `token` of their "Mis apartamentos" page, `registered_at`, `last_seen_at`. `unit_inventory_people.cleaner_id` links each unit's person to them; `invited_at` notes the last WhatsApp invitation and `owner_reminded_at` the last reminder to the owner. |
+| `unit_inventory_visit_items` | Each person's own visit under way, per item (`listing_id`, `visitor`, `item_id`): the `count` and `note` they entered (null: unchanged) and their confirmation (`checked_at`, `checked_by`, `checked_status`). Applied to the items and cleared when they complete the count; rows untouched for a day are pruned. A missing table means one shared visit, as before. |
+| `unit_inventory_task_answers` | Each person's answer to each owner's note (`task_id`, `visitor`): `done` or `blocked`, note, who, when. Cleared when the owner asks again. |
 | `unit_inventory_links` | One share link per unit: token, whether it is enabled, and when it was last opened (`last_opened_at`, `last_opened_name`). Kept off `listings` because listing rows are returned to every signed-in user. |
 
 ## API

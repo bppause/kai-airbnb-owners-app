@@ -20,7 +20,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../core/api";
-import { tr, primaryText, parseCountInput, diffFromBaseline, tallyDiffs, groupByArea, noteForViewer, API_BASE } from "../strings";
+import { tr, primaryText, parseCountInput, diffFromBaseline, tallyDiffs, groupByArea, noteForViewer, formatWhen, API_BASE } from "../strings";
 import { DiffSummary } from "../components/DiffMarks";
 import { ItemList, Toast, ViewSwitch, FilterBar, useAreaFolding, areaKey } from "../components/ItemList";
 import { CountComplete, LastCheckLine } from "../components/CountComplete";
@@ -181,6 +181,8 @@ export default function SharedInventoryView({ token }) {
       person: d.person || null, openDamages: d.openDamages || [], damageNews: d.damageNews || [], tasks: d.tasks || [],
       // Confirmations of ★ items made since then belong to this visit.
       ackSince: d.ackSince || '',
+      // Each person does their own visit (items carry the last count: last*).
+      perVisitor: !!d.perVisitor,
       // Added by WhatsApp number: { registered } (see the registration card).
       cleaner: d.cleaner || null,
       // How the owner wants the areas confirmed: 'each' or 'all' at once.
@@ -240,7 +242,7 @@ export default function SharedInventoryView({ token }) {
     return shell(<div className="uinv-msg uinv-msg-err">{state.notFound ? T('linkInactive') : state.text}</div>);
   }
 
-  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt, cleaner, areaMode } = state;
+  const { unit, items, lastCheck, proposals, damages, proofEnabled, proofCounts, videoRequired, videos, suggestEnabled, functionChecks, functionAnswers, person, openDamages, damageNews, tasks, functionProofCounts, ackSince, areasExempt, cleaner, areaMode, perVisitor } = state;
   // Their "Mis apartamentos" page, when this phone registered.
   const hubToken = readStored(HUB_KEY);
   // The note box shows the note in this person's language (see
@@ -349,20 +351,23 @@ export default function SharedInventoryView({ token }) {
   // Item photos, taken at this checkout: optional, offered on the ★ items
   // and on any item that is off its count or has a note — the missing or
   // damaged ones a photo helps most with. Saved as each is taken.
+  // Each person's photos are their own: on the unit's general link the
+  // server tells them apart by the name typed.
+  const whoQ = () => (name.trim() ? `?name=${encodeURIComponent(name.trim())}` : '');
   const proofUrl = (it) => `${base}/items/${encodeURIComponent(it.id)}/proof`;
   const proofStore = {
-    load: async (it) => (await api.get(proofUrl(it))).photos || [],
+    load: async (it) => (await api.get(proofUrl(it) + whoQ())).photos || [],
     add: (it, data) => api.post(proofUrl(it), { name: name.trim(), photo: data }),
-    remove: (it, photo) => api.del(`${proofUrl(it)}/${encodeURIComponent(photo.id)}`, {}),
+    remove: (it, photo) => api.del(`${proofUrl(it)}/${encodeURIComponent(photo.id)}${whoQ()}`, {}),
   };
   // A working check's photos: the owner's examples, and the ones taken now.
   const fnUrl = (s, part) => `${base}/functions/${encodeURIComponent(s.id.slice(3))}/${part}`;
   const fnPhotos = {
     load: async (s) => (await api.get(fnUrl(s, 'photos'))).photos || [],
     loadFirst: async (s) => (await api.get(`${fnUrl(s, 'photos')}?first=1`)).photos || [],
-    proofLoad: async (s) => (await api.get(fnUrl(s, 'proof'))).photos || [],
+    proofLoad: async (s) => (await api.get(fnUrl(s, 'proof') + whoQ())).photos || [],
     proofAdd: (s, data) => { if (!haveName()) return Promise.reject(new Error(T('nameNeeded'))); writeStored(NAME_KEY, name.trim()); return api.post(fnUrl(s, 'proof'), { name: name.trim(), photo: data }); },
-    proofRemove: (s, photo) => api.del(`${fnUrl(s, 'proof')}/${encodeURIComponent(photo.id)}`, {}),
+    proofRemove: (s, photo) => api.del(`${fnUrl(s, 'proof')}/${encodeURIComponent(photo.id)}${whoQ()}`, {}),
   };
   const setProofCount = (it, n) => setState(prev => ({ ...prev, proofCounts: { ...prev.proofCounts, [it.id]: n } }));
   // Remounted after each completed count, so the next visit starts empty.
@@ -715,8 +720,14 @@ export default function SharedInventoryView({ token }) {
         <ItemList items={listItems} lang={lang} folding={folding} forceOpen={!!needle && !inStep} busy={busy} expectedLabel={T('expected')}
           valueOf={typed} diffOf={diffOf} isDirty={isDirty} onChange={setTyped} moreLabel={T('addNote')} photosFor={photosFor} proofFor={proofFor}
           ackFor={ackFor}
-          badgeFor={it => (openDamageOf(it)
-            ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
+          badgeFor={it => (<>
+            {/* Each person enters their own count; the last one done shows
+                with who and when. */}
+            {perVisitor && it.lastAt && (
+              <span className="uinv-last-by">{T('lastByLine', { n: it.lastCount, who: it.lastBy || '—', when: formatWhen(it.lastAt, lang) })}</span>
+            )}
+            {openDamageOf(it) ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null}
+          </>)}
           areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
             : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
           allItems={items} keepAreas={inStep || (showing === 'required' && !needle) ? plainAreaKeys : undefined}

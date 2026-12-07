@@ -987,6 +987,44 @@ create table if not exists public.unit_inventory_area_rules (
   primary key (listing_id, area_en, area_es)
 );
 
+-- Each person does their own visit: what they type and confirm stays
+-- theirs until they complete the count (then their counts become the
+-- unit's and the visit a report everyone sees). Who: 'p:' + their
+-- personal link's person id, or 'n:' + the name typed on the unit's
+-- general link. count / note null: not changed by them.
+create table if not exists public.unit_inventory_visit_items (
+  listing_id text not null references public.listings(id) on delete cascade,
+  visitor text not null,
+  item_id text not null,
+  count integer,
+  note text,
+  checked_at timestamptz,
+  checked_by text not null default '',
+  checked_status text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (listing_id, visitor, item_id)
+);
+-- Their working-check answers, photos, video and damage reports of the
+-- visit carry the same `visitor`.
+alter table public.unit_inventory_function_results add column if not exists visitor text not null default '';
+alter table public.unit_inventory_count_photos add column if not exists visitor text not null default '';
+alter table public.unit_inventory_videos add column if not exists visitor text not null default '';
+alter table public.unit_inventory_damages add column if not exists visitor text not null default '';
+-- Each person answers every one of the owner's notes; the note shows the
+-- owner the latest answer.
+create table if not exists public.unit_inventory_task_answers (
+  task_id text not null references public.unit_inventory_tasks(id) on delete cascade,
+  listing_id text not null references public.listings(id) on delete cascade,
+  visitor text not null,
+  status text not null check (status in ('done','blocked')),
+  answered_by text not null default '',
+  note text not null default '',
+  answered_at timestamptz not null default now(),
+  primary key (task_id, visitor)
+);
+create index if not exists idx_unit_inventory_task_answers_listing
+  on public.unit_inventory_task_answers(listing_id, visitor);
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- ROW LEVEL SECURITY — disabled (server uses service role key)
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -1019,4 +1057,6 @@ alter table public.unit_inventory_cleaners disable row level security;
 alter table public.unit_inventory_settings disable row level security;
 alter table public.unit_inventory_tasks disable row level security;
 alter table public.unit_inventory_area_rules disable row level security;
+alter table public.unit_inventory_visit_items disable row level security;
+alter table public.unit_inventory_task_answers disable row level security;
 

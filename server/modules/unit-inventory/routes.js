@@ -585,16 +585,125 @@ module.exports = function createUnitInventoryRouter(deps) {
 
   const visitSince = () => new Date(Date.now() - DAMAGE_VISIT_WINDOW_MS).toISOString();
 
+  // ── Each person's own visit ────────────────────────────────────────
+  // Every person who opens the checklist does their own visit: what they
+  // type and confirm, their answers to the working checks and the owner's
+  // notes, their photos, video and damage reports stay theirs until they
+  // complete the count; then their counts become the unit's and the visit
+  // a report everyone sees in the history. Each item shows the last count
+  // done (lastCount, lastBy, lastAt) under what they enter themselves.
+  // Who is doing it: their own link, or — the unit's general link — the
+  // name typed on the phone.
+  const visitorOf = (req, listing) => (listing.person
+    ? 'p:' + listing.person.id
+    : 'n:' + text((req.body && req.body.name) || (req.query && req.query.name) || '', MAX_ACTOR).toLowerCase().replace(/\s+/g, ' '));
+  // Whether the database keeps a visit per person (unit_inventory_visit_items,
+  // unit_inventory_task_answers and the `visitor` columns, all from one
+  // update); before that, one visit is shared by everyone, as it was.
+  const perVisitor = async () => {
+    const { error } = await supabase.from('unit_inventory_visit_items').select('item_id').limit(1);
+    return !error;
+  };
+  // This person's entries at this visit: Map itemId → row.
+  const loadVisitItems = async (listingId, visitor) => {
+    const { data, error } = await supabase.from('unit_inventory_visit_items').select('*')
+      .eq('listing_id', listingId).eq('visitor', visitor).gte('updated_at', visitSince());
+    return new Map((error ? [] : data || []).map(r => [r.item_id, r]));
+  };
+  // An item as this person sees it: the last count done (last*), with
+  // what they typed and confirmed themselves over it.
+  const itemForVisitor = (r, mine) => {
+    const it = {
+      ...itemFromDb(r), lastCount: r.current_count, lastNote: r.current_note || '',
+      lastBy: r.count_updated_by || '', lastAt: r.count_updated_at || null,
+      checkedAt: null, checkedBy: '', checkedStatus: '',
+    };
+    if (!mine) return it;
+    if (mine.count != null) it.currentCount = mine.count;
+    if (mine.note != null && mine.note !== (r.current_note || '')) Object.assign(it, { currentNote: mine.note, currentNoteLang: '', currentNoteTranslation: '' });
+    if (mine.checked_at) Object.assign(it, { checkedAt: mine.checked_at, checkedBy: mine.checked_by || '', checkedStatus: mine.checked_status || '' });
+    return it;
+  };
+  // Saves counts and notes typed at this visit as this person's own (the
+  // unit's counts change when they complete the count); `ids` are items to
+  // touch without a new count, and `extra(row, item)` adds to each row
+  // (the confirmation). → { rows: Map id → item row, mine: Map id → entry,
+  // saved } or { error, status } / { supabaseError }.
+  const saveVisitItems = async ({ listing, visitor, updates = [], ids = [], extra = null }) => {
+    const list = Array.isArray(updates) ? updates : [];
+    if (list.length > MAX_COUNT_UPDATES || ids.length > MAX_COUNT_UPDATES) return { error: 'Too many changes in one save.', status: 400 };
+    const { data: rows, error } = await loadItems(listing.id);
+    if (error) return { supabaseError: error };
+    const byId = new Map((rows || []).map(r => [r.id, r]));
+    const mine = await loadVisitItems(listing.id, visitor);
+    const out = new Map();
+    const entry = (id) => {
+      if (!out.has(id)) {
+        const prev = mine.get(id) || {};
+        out.set(id, {
+          listing_id: listing.id, visitor, item_id: id, count: prev.count ?? null, note: prev.note ?? null,
+          checked_at: prev.checked_at || null, checked_by: prev.checked_by || '', checked_status: prev.checked_status || '',
+        });
+      }
+      return out.get(id);
+    };
+    for (const u of list) {
+      const id = String(u?.itemId || '');
+      if (!byId.has(id)) return { error: 'One of the items no longer exists. Reload and try again.', status: 409 };
+      const row = entry(id);
+      if (u.count !== undefined) {
+        const n = parseCount(u.count);
+        if (n == null) return { error: `Counts must be whole numbers from 0 to ${MAX_COUNT}.`, status: 400 };
+        row.count = n;
+      }
+      if (u.note !== undefined) row.note = text(u.note, MAX_NOTE);
+    }
+    for (const id of ids) {
+      if (!byId.has(String(id))) return { error: 'One of the items no longer exists. Reload and try again.', status: 409 };
+      entry(String(id));
+    }
+    const now = new Date().toISOString();
+    const all = [...out.values()].map(r => ({ ...r, ...(extra ? extra(r, byId.get(r.item_id)) : {}), updated_at: now }));
+    if (all.length) {
+      const { error: uErr } = await supabase.from('unit_inventory_visit_items').upsert(all, { onConflict: 'listing_id,visitor,item_id' });
+      if (uErr) return { supabaseError: uErr };
+    }
+    for (const r of all) mine.set(r.item_id, r);
+    return { rows: byId, mine, saved: all.length };
+  };
+  // This person's answers to the owner's notes, or null before the update.
+  const loadTaskAnswers = async (listingId, visitor) => {
+    const { data, error } = await supabase.from('unit_inventory_task_answers').select('*')
+      .eq('listing_id', listingId).eq('visitor', visitor);
+    return error ? null : (data || []);
+  };
+  // The owner's notes as this person sees them: still open for them, or
+  // answered by them during this visit (each person answers every note).
+  // Null before the update.
+  const tasksForVisitor = async (listingId, visitor) => {
+    const answers = await loadTaskAnswers(listingId, visitor);
+    if (answers === null) return null;
+    const mine = new Map(answers.map(a => [a.task_id, a]));
+    const since = visitSince();
+    return ((await loadTasks(listingId, ['open', 'done', 'blocked'])) || []).map(t => {
+      const a = mine.get(t.id);
+      return a
+        ? { ...t, status: a.status, done_by: a.answered_by || '', done_at: a.answered_at, done_note: a.note || '' }
+        : { ...t, status: 'open', done_by: '', done_at: null, done_note: '' };
+    }).filter(t => t.status === 'open' || (t.done_at && t.done_at >= since));
+  };
+
   const videoStore = () => (supabase.storage ? supabase.storage.from(VIDEO_BUCKET) : null);
 
   // The videos uploaded during the current visit and not yet part of a
   // completed count. Null when the table isn't there yet (schema.sql not
   // re-run): then no video is asked for and counts complete as before.
-  const visitVideos = async (listingId) => {
-    const { data, error } = await supabase.from('unit_inventory_videos')
+  const visitVideos = async (listingId, visitor = null) => {
+    let q = supabase.from('unit_inventory_videos')
       .select('*').eq('listing_id', listingId).eq('status', 'ready')
-      .is('check_id', null).gte('created_at', visitSince())
-      .order('created_at', { ascending: true });
+      .is('check_id', null).gte('created_at', visitSince());
+    if (visitor) q = q.eq('visitor', visitor);
+    const { data, error } = await q.order('created_at', { ascending: true });
     return error ? null : (data || []);
   };
 
@@ -678,11 +787,12 @@ module.exports = function createUnitInventoryRouter(deps) {
   // a completed count, without the pictures: [{ id, item_id }]. Null when
   // the table isn't there yet (schema.sql not re-run), in which case
   // photos can't be asked for and nothing is enforced.
-  const visitProofs = async (listingId) => {
-    const { data, error } = await supabase.from('unit_inventory_count_photos')
+  const visitProofs = async (listingId, visitor = null) => {
+    let q = supabase.from('unit_inventory_count_photos')
       .select('id, item_id, created_at').eq('listing_id', listingId)
-      .is('check_id', null).gte('created_at', visitSince())
-      .order('created_at', { ascending: true }).limit(5000);
+      .is('check_id', null).gte('created_at', visitSince());
+    if (visitor) q = q.eq('visitor', visitor);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(5000);
     return error ? null : (data || []);
   };
 
@@ -694,10 +804,11 @@ module.exports = function createUnitInventoryRouter(deps) {
     return error ? null : (data || []);
   };
   // This visit's answers, the latest for each check: { [checkId]: row }.
-  const visitFunctionAnswers = async (listingId) => {
-    const { data, error } = await supabase.from('unit_inventory_function_results')
-      .select('*').eq('listing_id', listingId).gte('created_at', visitSince())
-      .order('created_at', { ascending: true }).limit(1000);
+  const visitFunctionAnswers = async (listingId, visitor = null) => {
+    let q = supabase.from('unit_inventory_function_results')
+      .select('*').eq('listing_id', listingId).gte('created_at', visitSince());
+    if (visitor) q = q.eq('visitor', visitor);
+    const { data, error } = await q.order('created_at', { ascending: true }).limit(1000);
     const out = {};
     for (const r of (error ? [] : data || [])) out[r.function_check_id] = r;
     return out;
@@ -757,12 +868,23 @@ module.exports = function createUnitInventoryRouter(deps) {
   // damage reported and the proof photos taken during the visit. Through
   // the share link, a flagged item without a proof photo stops it.
   // Returns { check, changed } or { error, status } / { supabaseError }.
-  const completeCount = async ({ listing, updates, actorType, actorName, actorUid, req, lang, areasNote = '', areaNotes = [] }) => {
+  // `visitor`: the person whose own visit this completes (see visitorOf);
+  // null for the owner's count, or before the per-person update.
+  const completeCount = async ({ listing, updates, actorType, actorName, actorUid, req, lang, areasNote = '', areaNotes = [], visitor = null }) => {
+    // Counts still unsaved on their screen join their visit first.
+    let mine = null;
+    if (visitor) {
+      if (Array.isArray(updates) && updates.length) {
+        const saved = await saveVisitItems({ listing, visitor, updates });
+        if (saved.supabaseError || saved.error) return saved;
+      }
+      mine = await loadVisitItems(listing.id, visitor);
+    }
     // The video first, before anything is written: the cleaning service
     // can't complete a count without one from this visit. (The owner's
     // own count asks for none.) Item photos are optional.
-    const proofs = actorType === 'cleaner' ? await visitProofs(listing.id) : [];
-    const videos = actorType === 'cleaner' ? await visitVideos(listing.id) : [];
+    const proofs = actorType === 'cleaner' ? await visitProofs(listing.id, visitor) : [];
+    const videos = actorType === 'cleaner' ? await visitVideos(listing.id, visitor) : [];
     if (actorType === 'cleaner' && videos && !videos.length) {
       return {
         error: 'The video of the apartment is missing. Record a short walk through the apartment after cleaning, then finish.',
@@ -771,15 +893,17 @@ module.exports = function createUnitInventoryRouter(deps) {
     }
     // Every working check needs an answer from this visit.
     const functions = (await loadFunctions(listing.id)) || [];
-    const answers = functions.length ? await visitFunctionAnswers(listing.id) : {};
+    const answers = functions.length ? await visitFunctionAnswers(listing.id, visitor) : {};
     // Every item to count at each checkout must have been confirmed
     // (counted and checked for damage) during this visit. A database
     // without the confirmation columns asks for none.
     if (actorType === 'cleaner') {
       const { data: allRows } = await supabase.from('unit_inventory_items').select('*').eq('listing_id', listing.id);
-      if (allRows && allRows.length && 'checked_at' in allRows[0]) {
-        const since = ackSince(await loadLastCheck(listing.id));
-        const confirmed = (r) => r.checked_at && r.checked_at >= since;
+      if (allRows && allRows.length && (mine || 'checked_at' in allRows[0])) {
+        const since = mine ? visitSince() : ackSince(await loadLastCheck(listing.id));
+        const confirmed = mine
+          ? (r) => { const m = mine.get(r.id); return !!(m && m.checked_at && m.checked_at >= since); }
+          : (r) => r.checked_at && r.checked_at >= since;
         // Every area the owner hasn't let off: all its items confirmed
         // ("✓ Todo bien" confirms them, ★ items included).
         const exemptions = await loadAreaExemptions(listing.id);
@@ -810,7 +934,8 @@ module.exports = function createUnitInventoryRouter(deps) {
     }
     // Every note the owner left needs an answer too: done, or why not.
     if (actorType === 'cleaner') {
-      const openTasks = await loadTasks(listing.id, ['open']);
+      const theirs = visitor ? await tasksForVisitor(listing.id, visitor) : null;
+      const openTasks = theirs ? theirs.filter(t => t.status === 'open') : await loadTasks(listing.id, ['open']);
       if (openTasks && openTasks.length) {
         return {
           error: `Answer the owner's notes first (${openTasks.length} left): done, or why it couldn't be done.`,
@@ -828,7 +953,16 @@ module.exports = function createUnitInventoryRouter(deps) {
       }
     }
     let changed = 0;
-    if (Array.isArray(updates) && updates.length) {
+    if (mine) {
+      // Their counts and notes become the unit's now.
+      const theirs = [...mine.values()].filter(m => m.count != null || m.note != null)
+        .map(m => ({ itemId: m.item_id, ...(m.count != null ? { count: m.count } : {}), ...(m.note != null ? { note: m.note } : {}) }));
+      if (theirs.length) {
+        const result = await applyCountUpdates({ listing, updates: theirs, actorType, actorName, actorUid, lang });
+        if (result.supabaseError || result.error) return result;
+        changed = result.changed;
+      }
+    } else if (Array.isArray(updates) && updates.length) {
       const result = await applyCountUpdates({ listing, updates, actorType, actorName, actorUid, lang });
       if (result.supabaseError || result.error) return result;
       changed = result.changed;
@@ -862,9 +996,11 @@ module.exports = function createUnitInventoryRouter(deps) {
         ...(r.current_note && r.current_note_translation ? { noteLang: r.current_note_lang || '', noteTranslation: r.current_note_translation } : {}),
         photos: photosOf(r.id),
         // Who confirmed it, and how it was (★ items).
-        ...(r.count_required && r.checked_status ? { checked: r.checked_status, checkedBy: r.checked_by || '' } : {}),
+        ...((st) => (r.count_required && st.status ? { checked: st.status, checkedBy: st.by } : {}))(mine
+          ? { status: (mine.get(r.id) || {}).checked_status || '', by: (mine.get(r.id) || {}).checked_by || '' }
+          : { status: r.checked_status || '', by: r.checked_by || '' }),
       }));
-    const damages = await visitDamages(listing.id);
+    const damages = await visitDamages(listing.id, visitor);
     // The result and the damage count are newer columns: if the database
     // doesn't have them yet, the count is still recorded without them.
     const filmed = videos || [];
@@ -921,18 +1057,27 @@ module.exports = function createUnitInventoryRouter(deps) {
     }
     // The visit's answers are in the record now (and stale ones go too).
     if (functions.length) {
-      const { error: fErr } = await supabase.from('unit_inventory_function_results').delete().eq('listing_id', listing.id);
+      let del = supabase.from('unit_inventory_function_results').delete().eq('listing_id', listing.id);
+      if (visitor) del = del.eq('visitor', visitor);
+      const { error: fErr } = await del;
       if (fErr) warn('Inventory working-check clean-up failed: ' + fErr.message);
+    }
+    // Their own visit is in the record now (and abandoned ones go too).
+    if (visitor) {
+      const { error: vErr2 } = await supabase.from('unit_inventory_visit_items').delete().eq('listing_id', listing.id).eq('visitor', visitor);
+      if (vErr2) warn('Inventory visit clean-up failed: ' + vErr2.message);
+      supabase.from('unit_inventory_visit_items').delete().eq('listing_id', listing.id)
+        .lt('updated_at', new Date(Date.now() - 2 * DAMAGE_VISIT_WINDOW_MS).toISOString()).then(() => {}, () => {});
     }
     // The ★ confirmations are in the record now; the next visit starts
     // without them. (Not on a database without the columns.)
-    if (actorType === 'cleaner' && rows.length && 'checked_at' in rows[0]) {
+    if (actorType === 'cleaner' && !visitor && rows.length && 'checked_at' in rows[0]) {
       const { error: cErr2 } = await supabase.from('unit_inventory_items').update({ checked_at: null, checked_by: '', checked_status: '' })
         .eq('listing_id', listing.id);
       if (cErr2) warn('Inventory confirmation reset failed: ' + cErr2.message);
     }
     if (actorType === 'cleaner') {
-      const tasks = (await loadTasks(listing.id, ['open', 'done', 'blocked'])) || [];
+      const tasks = (visitor && await tasksForVisitor(listing.id, visitor)) || (await loadTasks(listing.id, ['open', 'done', 'blocked'])) || [];
       const answeredNow = (t) => t.done_at && t.done_at >= visitSince();
       const tasksDone = tasks.filter(t => t.status === 'done' && answeredNow(t));
       const tasksBlocked = tasks.filter(t => t.status === 'blocked' && answeredNow(t));
@@ -1091,13 +1236,15 @@ module.exports = function createUnitInventoryRouter(deps) {
     return error || !data ? [] : data;
   };
   // Reported during the current visit and not yet part of a completed count.
-  const visitDamages = (listingId) => loadDamages(listingId,
-    q => q.is('check_id', null).gte('created_at', new Date(Date.now() - DAMAGE_VISIT_WINDOW_MS).toISOString()));
+  const visitDamages = (listingId, visitor = null) => loadDamages(listingId, (q) => {
+    const v = q.is('check_id', null).gte('created_at', new Date(Date.now() - DAMAGE_VISIT_WINDOW_MS).toISOString());
+    return visitor ? v.eq('visitor', visitor) : v;
+  });
 
   // Saves a damage report. `raw` is { description, areaEn, areaEs,
   // location, itemId, photos }. Returns { row } or { error, status } /
   // { supabaseError }.
-  const saveDamage = async ({ listing, raw, actorType, actorName }) => {
+  const saveDamage = async ({ listing, raw, actorType, actorName, visitor = null }) => {
     const description = text(raw?.description, MAX_NOTE);
     if (!description) return { error: 'Describe the damage.', status: 400 };
     const photos = raw?.photos === undefined ? [] : raw.photos;
@@ -1136,7 +1283,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       location: text(raw?.location, MAX_LOCATION),
       description,
       photos: cleanPhotos, photo_count: cleanPhotos.length,
-      reported_by: actorName, actor_type: actorType,
+      reported_by: actorName, actor_type: actorType, ...(visitor ? { visitor } : {}),
       status: 'open',
       created_at: new Date().toISOString(),
     };
@@ -1570,6 +1717,8 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!patch) return res.status(400).json({ error: 'Unknown action.' });
     const { error } = await supabase.from('unit_inventory_tasks').update(patch).eq('id', task.id);
     if (error) return sendSupabaseError(res, error);
+    // Asked again: everyone answers it again (best effort; no table yet is fine).
+    if (action === 'reopen') supabase.from('unit_inventory_task_answers').delete().eq('task_id', task.id).then(() => {}, () => {});
     res.json({ task: taskFromDb({ ...task, ...patch }) });
   });
 
@@ -2425,7 +2574,8 @@ module.exports = function createUnitInventoryRouter(deps) {
       const l = byId.get(p.listing_id);
       if (!l) continue;
       const last = await loadLastCheck(l.id);
-      const tasks = (await loadTasks(l.id, ['open'])) || [];
+      const theirs = await tasksForVisitor(l.id, 'p:' + p.id);
+      const tasks = theirs ? theirs.filter(t => t.status === 'open') : ((await loadTasks(l.id, ['open'])) || []);
       units.push({
         token: p.token, apt: l.apt || '', tower: l.tower || '', owner: l.owner || '',
         lastCheckAt: last ? last.createdAt : null, openNotes: tasks.length,
@@ -2469,14 +2619,22 @@ module.exports = function createUnitInventoryRouter(deps) {
     }
     const { data, error } = await loadItems(listing.id);
     if (error) return sendSupabaseError(res, error);
+    // Their own visit (see visitorOf), once the database keeps one per person.
+    const pv = await perVisitor();
+    const visitor = pv ? visitorOf(req, listing) : null;
+    const mine = pv ? await loadVisitItems(listing.id, visitor) : null;
+    const theirTasks = pv ? await tasksForVisitor(listing.id, visitor) : null;
     res.json({
-      unit: { apt: listing.apt, tower: listing.tower || '' }, items: (data || []).map(itemFromDb),
+      unit: { apt: listing.apt, tower: listing.tower || '' },
+      items: (data || []).map(r => (mine ? itemForVisitor(r, mine.get(r.id)) : itemFromDb(r))),
+      // Each person does their own visit; items then carry the last count (last*).
+      perVisitor: pv,
       lastCheck: await loadLastCheck(listing.id), proposals: await loadPendingProposals(listing.id),
-      damages: (await visitDamages(listing.id)).map(r => damageFromDb(r)),
+      damages: (await visitDamages(listing.id, visitor)).map(r => damageFromDb(r)),
       ...(await (async () => {
         // How many proof photos each item has from this visit, and whether
         // the server can ask for them at all.
-        const proofs = await visitProofs(listing.id);
+        const proofs = await visitProofs(listing.id, visitor);
         const proofCounts = {};
         for (const ph of proofs || []) proofCounts[ph.item_id] = (proofCounts[ph.item_id] || 0) + 1;
         // Item photos are optional; the flag says the page may offer them.
@@ -2484,13 +2642,13 @@ module.exports = function createUnitInventoryRouter(deps) {
       })()),
       ...(await (async () => {
         // This visit's video(s), and whether one is required to finish.
-        const videos = await visitVideos(listing.id);
+        const videos = await visitVideos(listing.id, visitor);
         return { videoRequired: videos !== null, videos: (videos || []).map(videoFromDb) };
       })()),
       // Whether a damage photo can suggest which item it shows.
       suggestEnabled: translateEnabled(),
       // Confirmations of ★ items made since then belong to this visit.
-      ackSince: ackSince(await loadLastCheck(listing.id)),
+      ackSince: pv ? visitSince() : ackSince(await loadLastCheck(listing.id)),
       // How the areas are confirmed: one by one ('each') or all at once ('all').
       areaMode: ((st) => (st ? st.areaMode : 'each'))(await loadSettings(listing.id)),
       // Areas that don't have to be confirmed (every other one does).
@@ -2511,17 +2669,17 @@ module.exports = function createUnitInventoryRouter(deps) {
       damageNews: (await loadDamages(listing.id, q => q.eq('status', 'resolved')
         .gte('resolved_at', new Date(Date.now() - DAMAGE_NEWS_DAYS * 86400000).toISOString()))).map(r => damageFromDb(r)),
       // The owner's notes: open ones, and those answered during this visit.
-      tasks: (((await loadTasks(listing.id, ['open', 'done', 'blocked'])) || [])
+      tasks: (theirTasks || ((await loadTasks(listing.id, ['open', 'done', 'blocked'])) || [])
         .filter(t => t.status === 'open' || (t.done_at && t.done_at >= visitSince()))).map(taskFromDb),
       // The working checks to answer, and this visit's answers so far.
       ...(await (async () => {
         const fs = (await loadFunctions(listing.id)) || [];
         if (!fs.length) return { functionChecks: [], functionAnswers: {}, functionProofCounts: {} };
-        const answers = await visitFunctionAnswers(listing.id);
+        const answers = await visitFunctionAnswers(listing.id, visitor);
         const out = {};
         for (const f of fs) if (answers[f.id]) out[f.id] = answerFromDb(answers[f.id]);
         // Photos taken of each check this visit.
-        const proofs = (await visitProofs(listing.id)) || [];
+        const proofs = (await visitProofs(listing.id, visitor)) || [];
         const proofCounts = {};
         for (const ph of proofs) if (String(ph.item_id).startsWith('fn:')) proofCounts[ph.item_id.slice(3)] = (proofCounts[ph.item_id.slice(3)] || 0) + 1;
         return { functionChecks: await functionsForScreen(listing.id, fs), functionAnswers: out, functionProofCounts: proofCounts };
@@ -2576,8 +2734,11 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (size > MAX_VIDEO_BYTES) return res.status(400).json({ error: `The video is too large (at most ${Math.round(MAX_VIDEO_BYTES / 1048576)} MB). Record a shorter one.` });
     const duration = Math.max(0, Math.round(Number(req.body?.duration) || 0));
     if (duration > MAX_VIDEO_SECONDS + 15) return res.status(400).json({ error: `The video is too long (at most ${MAX_VIDEO_SECONDS / 60} minutes).` });
-    const { data: visit, error: vErr } = await supabase.from('unit_inventory_videos')
-      .select('id').eq('listing_id', listing.id).is('check_id', null).gte('created_at', visitSince()).limit(MAX_VISIT_VIDEOS * 3);
+    const visitor = (await perVisitor()) ? visitorOf(req, listing) : null;
+    let vq = supabase.from('unit_inventory_videos')
+      .select('id').eq('listing_id', listing.id).is('check_id', null).gte('created_at', visitSince());
+    if (visitor) vq = vq.eq('visitor', visitor);
+    const { data: visit, error: vErr } = await vq.limit(MAX_VISIT_VIDEOS * 3);
     if (vErr) return sendSupabaseError(res, vErr);
     if ((visit || []).length >= MAX_VISIT_VIDEOS * 3) return res.status(400).json({ error: 'Too many videos for this visit. Delete one first.' });
     // Full? The oldest videos make way for this one.
@@ -2595,7 +2756,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       id, listing_id: listing.id, community_id: listing.community_id || 'kai',
       check_id: null, path, content_type: contentType, size_bytes: Math.round(size), duration_seconds: duration,
       status: 'uploading', taken_by: cleanerName(req, listing),
-      created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(), ...(visitor ? { visitor } : {}),
     };
     const { error } = await supabase.from('unit_inventory_videos').insert(row);
     if (error) return sendSupabaseError(res, error);
@@ -2644,9 +2805,15 @@ module.exports = function createUnitInventoryRouter(deps) {
   // count's record when the count is completed.
 
   // This visit's unattached proof photos of one item.
-  const itemVisitProofs = (listing, itemId) => supabase.from('unit_inventory_count_photos')
-    .select('*').eq('listing_id', listing.id).eq('item_id', itemId)
-    .is('check_id', null).gte('created_at', visitSince()).order('created_at', { ascending: true });
+  // (`visitor`: only theirs, once each person has their own visit.)
+  const itemVisitProofs = (listing, itemId, visitor = null) => {
+    let q = supabase.from('unit_inventory_count_photos')
+      .select('*').eq('listing_id', listing.id).eq('item_id', itemId)
+      .is('check_id', null).gte('created_at', visitSince());
+    if (visitor) q = q.eq('visitor', visitor);
+    return q.order('created_at', { ascending: true });
+  };
+  const proofVisitor = async (req, listing) => ((await perVisitor()) ? visitorOf(req, listing) : null);
 
   // GET /shared/:token/items/:itemId/proof — the photos taken of this
   // item during this visit.
@@ -2656,7 +2823,7 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!listing) return;
     const item = await itemOfUnit(res, listing, req.params.itemId);
     if (!item) return;
-    const { data, error } = await itemVisitProofs(listing, item.id);
+    const { data, error } = await itemVisitProofs(listing, item.id, await proofVisitor(req, listing));
     if (error) return sendSupabaseError(res, error);
     res.json({ photos: (data || []).map(itemPhotoFromDb) });
   });
@@ -2670,7 +2837,8 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!item) return;
     const data = cleanPhoto(req.body?.photo);
     if (!data) return res.status(400).json({ error: 'The photo must be an image of at most 2 MB.' });
-    const { data: existing, error: eErr } = await itemVisitProofs(listing, item.id);
+    const visitor = await proofVisitor(req, listing);
+    const { data: existing, error: eErr } = await itemVisitProofs(listing, item.id, visitor);
     if (eErr) return sendSupabaseError(res, eErr);
     if ((existing || []).length >= MAX_PROOF_PHOTOS) return res.status(400).json({ error: `At most ${MAX_PROOF_PHOTOS} photos per item. Delete one first.` });
     const row = {
@@ -2678,7 +2846,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       listing_id: listing.id, community_id: listing.community_id || 'kai',
       item_id: item.id, check_id: null, data,
       taken_by: cleanerName(req, listing),
-      created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(), ...(visitor ? { visitor } : {}),
     };
     const { error } = await supabase.from('unit_inventory_count_photos').insert(row);
     if (error) return sendSupabaseError(res, error);
@@ -2694,11 +2862,14 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!listing) return;
     const item = await itemOfUnit(res, listing, req.params.itemId);
     if (!item) return;
-    const { data: gone, error } = await supabase.from('unit_inventory_count_photos')
-      .delete().eq('id', req.params.photoId).eq('listing_id', listing.id).eq('item_id', item.id).is('check_id', null).select('id');
+    const visitor = await proofVisitor(req, listing);
+    let dq = supabase.from('unit_inventory_count_photos')
+      .delete().eq('id', req.params.photoId).eq('listing_id', listing.id).eq('item_id', item.id).is('check_id', null);
+    if (visitor) dq = dq.eq('visitor', visitor);
+    const { data: gone, error } = await dq.select('id');
     if (error) return sendSupabaseError(res, error);
     if (!gone || !gone.length) return res.status(404).json({ error: 'Photo not found.' });
-    const { data: left } = await itemVisitProofs(listing, item.id);
+    const { data: left } = await itemVisitProofs(listing, item.id, visitor);
     res.json({ proofCount: (left || []).length });
   });
 
@@ -2709,6 +2880,15 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!requireSupabaseEnv(res)) return;
     const listing = await unitForToken(res, req.params.token);
     if (!listing) return;
+    // Each person's counts are their own until they complete the count.
+    if (await perVisitor()) {
+      const updates = req.body?.updates;
+      if (!Array.isArray(updates) || !updates.length) return res.status(400).json({ error: 'No changes to save.' });
+      const saved = await saveVisitItems({ listing, visitor: visitorOf(req, listing), updates });
+      if (saved.supabaseError) return sendSupabaseError(res, saved.supabaseError);
+      if (saved.error) return res.status(saved.status).json({ error: saved.error });
+      return res.json({ changed: saved.saved });
+    }
     const result = await applyCountUpdates({
       listing, updates: req.body?.updates, actorType: 'cleaner', lang: req.body?.lang,
       actorName: cleanerName(req, listing), actorUid: '',
@@ -2732,6 +2912,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       areaNotes: (Array.isArray(req.body?.areaNotes) ? req.body.areaNotes.slice(0, 200) : [])
         .map(a => ({ areaEn: text(a && a.areaEn, MAX_AREA), areaEs: text(a && a.areaEs, MAX_AREA), status: a && a.status === 'issue' ? 'issue' : 'ok', note: text(a && a.note, 500) }))
         .filter(a => a.status === 'issue' || a.note),
+      visitor: (await perVisitor()) ? visitorOf(req, listing) : null,
     });
     if (result.supabaseError) return sendSupabaseError(res, result.supabaseError);
     // A refusal for missing proof photos says which items, so the page can take the person to them.
@@ -2798,6 +2979,30 @@ module.exports = function createUnitInventoryRouter(deps) {
     const list = Array.isArray(req.body?.items) ? req.body.items.slice(0, MAX_COUNT_UPDATES) : [];
     if (!list.length) return res.status(400).json({ error: 'Nothing to confirm.' });
     const ids = list.map(x => String(x?.itemId || ''));
+    // Each person confirms on their own visit.
+    if (await perVisitor()) {
+      const visitor = visitorOf(req, listing);
+      const name = cleanerName(req, listing);
+      let saved;
+      if (req.body?.undo) {
+        saved = await saveVisitItems({ listing, visitor, ids, extra: () => ({ checked_at: null, checked_by: '', checked_status: '' }) });
+      } else {
+        const open = await loadDamages(listing.id, q => q.eq('status', 'open'));
+        const now = new Date().toISOString();
+        const updates = list.filter(x => x.count !== undefined || x.note !== undefined)
+          .map(x => ({ itemId: String(x.itemId), ...(x.count !== undefined ? { count: x.count } : {}), ...(x.note !== undefined ? { note: x.note } : {}) }));
+        saved = await saveVisitItems({
+          listing, visitor, updates, ids,
+          extra: (row, item) => ({
+            checked_at: now, checked_by: name,
+            checked_status: (row.count ?? item.current_count) >= item.baseline_count && !open.some(d => d.item_id === item.id) ? 'ok' : 'issue',
+          }),
+        });
+      }
+      if (saved.supabaseError) return sendSupabaseError(res, saved.supabaseError);
+      if (saved.error) return res.status(saved.status).json({ error: saved.error });
+      return res.json({ items: [...new Set(ids)].map(id => itemForVisitor(saved.rows.get(id), saved.mine.get(id))) });
+    }
     const { data: rows, error } = await supabase.from('unit_inventory_items').select('*').eq('listing_id', listing.id).in('id', ids);
     if (error) return sendSupabaseError(res, error);
     if ((rows || []).length !== new Set(ids).size) return res.status(409).json({ error: 'One of the items no longer exists. Reload and try again.' });
@@ -2845,6 +3050,39 @@ module.exports = function createUnitInventoryRouter(deps) {
       .eq('listing_id', listing.id).eq('id', req.params.taskId).maybeSingle();
     if (tErr) return sendSupabaseError(res, tErr);
     if (!task || task.status === 'archived') return res.status(404).json({ error: 'That note is no longer on the list. Reload the page.' });
+    // Each person answers every note on their own visit; the note itself
+    // shows the owner the latest answer.
+    const visitor = (await perVisitor()) ? visitorOf(req, listing) : null;
+    const answers = visitor ? await loadTaskAnswers(listing.id, visitor) : null;
+    if (answers) {
+      const mineA = answers.find(a => a.task_id === task.id);
+      const now = new Date().toISOString();
+      let answer = null;
+      if (req.body?.done === false && !req.body?.blocked) {
+        if (!mineA || !mineA.answered_at || mineA.answered_at < visitSince()) return res.status(400).json({ error: 'Only a note answered during this visit can be undone.' });
+        const { error: dErr } = await supabase.from('unit_inventory_task_answers').delete().eq('task_id', task.id).eq('visitor', visitor);
+        if (dErr) return sendSupabaseError(res, dErr);
+      } else {
+        const blocked = !!req.body?.blocked;
+        const note = text(req.body?.note, MAX_NOTE);
+        if (blocked && !note) return res.status(400).json({ error: 'Say why it couldn’t be done.' });
+        answer = { task_id: task.id, listing_id: listing.id, visitor, status: blocked ? 'blocked' : 'done', answered_by: cleanerName(req, listing), note, answered_at: now };
+        const { error: aErr } = await supabase.from('unit_inventory_task_answers').upsert(answer, { onConflict: 'task_id,visitor' });
+        if (aErr) return sendSupabaseError(res, aErr);
+      }
+      // The owner sees the latest answer anyone gave (or open, if none).
+      const { data: all } = await supabase.from('unit_inventory_task_answers').select('*').eq('task_id', task.id);
+      const latest = (all || []).sort((x, y) => String(y.answered_at).localeCompare(String(x.answered_at)))[0];
+      const ownerPatch = latest
+        ? { status: latest.status, done_by: latest.answered_by || '', done_at: latest.answered_at, done_note: latest.note || '' }
+        : { status: 'open', done_by: '', done_at: null, done_note: '' };
+      const { error: oErr } = await supabase.from('unit_inventory_tasks').update(ownerPatch).eq('id', task.id);
+      if (oErr) warn('Inventory note status update failed: ' + oErr.message);
+      const seen = answer
+        ? { status: answer.status, done_by: answer.answered_by, done_at: answer.answered_at, done_note: answer.note }
+        : { status: 'open', done_by: '', done_at: null, done_note: '' };
+      return res.json({ task: taskFromDb({ ...task, ...seen }) });
+    }
     let patch;
     if (req.body?.done === false && !req.body?.blocked) {
       if (!['done', 'blocked'].includes(task.status) || !task.done_at || task.done_at < visitSince()) return res.status(400).json({ error: 'Only a note answered during this visit can be undone.' });
@@ -2888,7 +3126,7 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!listing) return;
     const fc = await functionOfUnit(res, listing, req.params.checkId);
     if (!fc) return;
-    const { data, error } = await itemVisitProofs(listing, fnKey(fc.id));
+    const { data, error } = await itemVisitProofs(listing, fnKey(fc.id), await proofVisitor(req, listing));
     if (error) return sendSupabaseError(res, error);
     res.json({ photos: (data || []).map(itemPhotoFromDb) });
   });
@@ -2900,12 +3138,14 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!fc) return;
     const data = cleanPhoto(req.body?.photo);
     if (!data) return res.status(400).json({ error: 'The photo must be an image of at most 2 MB.' });
-    const { data: existing, error: eErr } = await itemVisitProofs(listing, fnKey(fc.id));
+    const visitor = await proofVisitor(req, listing);
+    const { data: existing, error: eErr } = await itemVisitProofs(listing, fnKey(fc.id), visitor);
     if (eErr) return sendSupabaseError(res, eErr);
     if ((existing || []).length >= MAX_PROOF_PHOTOS) return res.status(400).json({ error: `At most ${MAX_PROOF_PHOTOS} photos per check. Delete one first.` });
     const row = {
       id: 'ucp_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       item_id: fnKey(fc.id), check_id: null, data, taken_by: cleanerName(req, listing), created_at: new Date().toISOString(),
+      ...(visitor ? { visitor } : {}),
     };
     const { error } = await supabase.from('unit_inventory_count_photos').insert(row);
     if (error) return sendSupabaseError(res, error);
@@ -2917,11 +3157,14 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!listing) return;
     const fc = await functionOfUnit(res, listing, req.params.checkId);
     if (!fc) return;
-    const { data: gone, error } = await supabase.from('unit_inventory_count_photos')
-      .delete().eq('id', req.params.photoId).eq('listing_id', listing.id).eq('item_id', fnKey(fc.id)).is('check_id', null).select('id');
+    const visitor = await proofVisitor(req, listing);
+    let dq = supabase.from('unit_inventory_count_photos')
+      .delete().eq('id', req.params.photoId).eq('listing_id', listing.id).eq('item_id', fnKey(fc.id)).is('check_id', null);
+    if (visitor) dq = dq.eq('visitor', visitor);
+    const { data: gone, error } = await dq.select('id');
     if (error) return sendSupabaseError(res, error);
     if (!gone || !gone.length) return res.status(404).json({ error: 'Photo not found.' });
-    const { data: left } = await itemVisitProofs(listing, fnKey(fc.id));
+    const { data: left } = await itemVisitProofs(listing, fnKey(fc.id), visitor);
     res.json({ proofCount: (left || []).length });
   });
 
@@ -2934,11 +3177,13 @@ module.exports = function createUnitInventoryRouter(deps) {
     const listing = await unitForToken(res, req.params.token);
     if (!listing) return;
     const fs = (await loadFunctions(listing.id)) || [];
-    const answered = await visitFunctionAnswers(listing.id);
+    const visitor = (await perVisitor()) ? visitorOf(req, listing) : null;
+    const answered = await visitFunctionAnswers(listing.id, visitor);
     const now = new Date().toISOString();
     const rows = fs.filter(f => !answered[f.id]).map(f => ({
       id: 'uifr_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       function_check_id: f.id, status: 'ok', note: '', answered_by: cleanerName(req, listing), created_at: now,
+      ...(visitor ? { visitor } : {}),
     }));
     if (rows.length) {
       const { error } = await supabase.from('unit_inventory_function_results').insert(rows);
@@ -2965,14 +3210,17 @@ module.exports = function createUnitInventoryRouter(deps) {
       .select('id').eq('listing_id', listing.id).eq('id', req.params.checkId).maybeSingle();
     if (fErr) return sendSupabaseError(res, fErr);
     if (!fc) return res.status(404).json({ error: 'That check is no longer on the list. Reload the page.' });
-    const { error: dErr } = await supabase.from('unit_inventory_function_results').delete()
+    const visitor = (await perVisitor()) ? visitorOf(req, listing) : null;
+    let del = supabase.from('unit_inventory_function_results').delete()
       .eq('listing_id', listing.id).eq('function_check_id', fc.id);
+    if (visitor) del = del.eq('visitor', visitor);
+    const { error: dErr } = await del;
     if (dErr) return sendSupabaseError(res, dErr);
     const row = {
       id: 'uifr_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       function_check_id: fc.id, status, note: text(req.body?.note, MAX_FUNCTION_NOTE),
       answered_by: cleanerName(req, listing), created_at: new Date().toISOString(),
-      batteries: !!req.body?.batteries,
+      batteries: !!req.body?.batteries, ...(visitor ? { visitor } : {}),
     };
     let { error } = await supabase.from('unit_inventory_function_results').insert(row);
     // Without the batteries column yet, say it in the note instead.
@@ -3074,6 +3322,7 @@ module.exports = function createUnitInventoryRouter(deps) {
     const result = await saveDamage({
       listing, raw: req.body?.damage, actorType: 'cleaner',
       actorName: cleanerName(req, listing),
+      visitor: (await perVisitor()) ? visitorOf(req, listing) : null,
     });
     if (result.supabaseError) return sendSupabaseError(res, result.supabaseError);
     if (result.error) return res.status(result.status).json({ error: result.error });
