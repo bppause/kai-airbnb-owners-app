@@ -46,7 +46,10 @@ export function AreaProblem({ lang, busy, onSave, areaLabel = '' }) {
 // `issues`: what was reported ([{ key, text }]); `mode` 'all': the general
 // comment (`note` / `onNote`) is here; `compact`: step by step, where the
 // step's line explains.
-export function ApartmentCheck({ lang, open, who = '', issues = [], busy, onAllGood, onUndo, onHelp, mode = 'each', note = '', onNote, compact = false }) {
+// `toOpen` / `starTotal`: areas with ★ items not opened yet, of how many —
+// they are opened (to count) before "✓ Todo está bien"; `onOpenNext` goes
+// to the next one.
+export function ApartmentCheck({ lang, open, who = '', issues = [], busy, onAllGood, onUndo, onHelp, mode = 'each', note = '', onNote, compact = false, toOpen = 0, starTotal = 0, onOpenNext }) {
   const T = (k, v) => tr(lang, k, v);
   const done = open === 0;
   return (
@@ -66,9 +69,12 @@ export function ApartmentCheck({ lang, open, who = '', issues = [], busy, onAllG
           <textarea className="uinv-textarea" rows={2} maxLength={1000} value={note} placeholder={T('areaNotePh')} onChange={e => onNote(e.target.value)} />
         </label>
       )}
+      {!done && toOpen > 0 && <p className="uinv-apt-open-first" role="status">{T('aptOpenFirst', { seen: starTotal - toOpen, n: starTotal })}</p>}
       {done
         ? <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={onUndo}>{T('taskUndo')}</button>
-        : <button type="button" className="uinv-btn uinv-btn-ok uinv-apt-btn" disabled={busy} onClick={onAllGood}>{T(issues.length ? 'aptBtnIssue' : 'aptBtn')}</button>}
+        : toOpen > 0
+          ? <button type="button" className="uinv-btn uinv-btn-p uinv-apt-btn uinv-apt-open-btn" disabled={busy} onClick={onOpenNext}>{T('aptOpenNext')}</button>
+          : <button type="button" className="uinv-btn uinv-btn-ok uinv-apt-btn" disabled={busy} onClick={onAllGood}>{T(issues.length ? 'aptBtnIssue' : 'aptBtn')}</button>}
     </div>
   );
 }
