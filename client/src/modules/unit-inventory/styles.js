@@ -97,6 +97,7 @@ export const UINV_CSS = `
 .uinv-steps-chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;scrollbar-width:none}
 .uinv-steps-chips::-webkit-scrollbar{display:none}
 .uinv-step-chip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid #e2b93b;background:#fff;color:#7a5200;font-weight:700;font-size:.85rem;cursor:pointer;white-space:nowrap}
+.uinv-step-num{font-weight:800;margin-right:-2px}
 .uinv-step-done{border-color:#86c5a0;background:#eef8f2;color:#0b5f3a}
 .uinv-step-on{background:#203f2b;border-color:#203f2b;color:#fff}
 .uinv-step-mark{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#fff4d6;color:#7a5200;font-size:.78rem}

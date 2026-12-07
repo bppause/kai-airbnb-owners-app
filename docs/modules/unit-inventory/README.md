@@ -404,8 +404,11 @@ unnoticed.
   time (`components/Steps.jsx`): "Paso 2 de 5 · 🔌 Pruebas" and a chip
   per step with how many are left (✓ when done; none on the last), then
   "← Atrás" / "Siguiente: …" at the end. The steps follow the visit and
-  only those that apply appear: 📝 the owner's notes, 🔌 the working
-  checks, 🧹 areas and items, 🎥 the video, ✅ finishing (the finish box,
+  only those that apply appear, numbered on their chips ("1. 🔌
+  Pruebas de funcionamiento", "2. 🏠 Artículos y áreas", "3. 🎥 Video del
+  apartamento", "4. ✅ Terminar"; with owner's notes, "📝 Notas del
+  propietario" comes first): 📝 the owner's notes, 🔌 the working
+  checks, 🏠 items and areas, 🎥 the video, ✅ finishing (the finish box,
   this visit's damage reports and proposals). It opens on the first step
   with something left; finishing a step doesn't move the page, and
   "📋 Ver lo que falta" (finish box, search bar) goes to the first step

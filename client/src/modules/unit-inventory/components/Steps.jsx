@@ -32,7 +32,7 @@ export function StepNav({ lang, steps, current, onGo, hint = '', onHint }) {
         {steps.map((s, k) => (
           <button key={s.key} type="button" className={`uinv-step-chip${s.key === current ? ' uinv-step-on' : ''}${s.left || s.final ? '' : ' uinv-step-done'}`}
             aria-current={s.key === current ? 'step' : undefined} aria-label={`${k + 1}. ${s.label}${s.final ? '' : s.left ? ` (${s.left})` : ' ✓'}`} onClick={() => onGo(s.key)}>
-            <span aria-hidden="true">{s.icon}</span> {s.label}
+            <span className="uinv-step-num" aria-hidden="true">{k + 1}.</span><span aria-hidden="true">{s.icon}</span> {s.label}
             {!s.final && <span className="uinv-step-mark" aria-hidden="true">{s.left ? s.left : "✓"}</span>}
           </button>
         ))}
