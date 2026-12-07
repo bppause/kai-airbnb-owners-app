@@ -38,8 +38,10 @@ const photoSubject = (c, n) => ({ id: 'fn:' + c.id, photoCount: n || 0, nameEn: 
 // each check has this visit; `onProofCount(checkId, n)`; `onError`.
 // `visitKey` changes when a count is completed, so the next visit's photo
 // boxes start empty.
-// `onAllOk()` (optional): "✓ Probé todo y funciona" answers every check
-// not yet answered as working; the person then marks what doesn't.
+// `onAllOk()` (optional, the cleaning service): everything works unless
+// reported — "✓ Todo funciona" answers every check not yet answered as
+// working, and each check has only "✗ No funciona" (and 🔋), with
+// "✓ Sí funciona" to take a "No funciona" back.
 export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirst, onAnswer, onBroken, photos, proofCounts = {}, onProofCount, onError, visitKey = '', onHelp, onAllOk, compact = false }) {
   const T = (k, v) => tr(lang, k, v);
   const [saving, setSaving] = useState('');
@@ -66,7 +68,7 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
         <div className="uinv-fn-allok">
           <button type="button" className="uinv-btn uinv-btn-ok" disabled={busy || !!saving}
             onClick={async () => { setSaving('all'); try { await onAllOk(); } finally { setSaving(''); } }}>
-            {saving === 'all' ? '…' : T('fnAllOk', { n: checks.length - done })}
+            {saving === 'all' ? '…' : T(failed ? 'fnAllOkRest' : 'fnAllOk', { n: checks.length - done })}
           </button>
           <span className="uinv-meta">{T('fnAllOkHint')}</span>
         </div>
@@ -95,8 +97,13 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
                 </div>
               </div>
               <div className="uinv-fn-btns" role="group" aria-label={labelOf(lang, c)}>
-                <button type="button" className={`uinv-btn uinv-fn-ok${a && a.status === 'ok' && !a.batteries ? ' uinv-on' : ''}`} aria-pressed={!!a && a.status === 'ok' && !a.batteries}
-                  disabled={busy || !!saving} onClick={() => answer(c, 'ok')}>{saving === c.id + 'ok' ? '…' : T('fnWorks')}</button>
+                {/* With "✓ Todo funciona" (the cleaning service), everything
+                    works unless reported: no "✓ Funciona" of its own, except
+                    to take back a "✗ No funciona". */}
+                {(!onAllOk || (a && a.status === 'fail')) && (
+                  <button type="button" className={`uinv-btn uinv-fn-ok${a && a.status === 'ok' && !a.batteries ? ' uinv-on' : ''}`} aria-pressed={!!a && a.status === 'ok' && !a.batteries}
+                    disabled={busy || !!saving} onClick={() => answer(c, 'ok')}>{saving === c.id + 'ok' ? '…' : T(onAllOk ? 'fnWorksUndo' : 'fnWorks')}</button>
+                )}
                 <button type="button" className={`uinv-btn uinv-fn-fail${a && a.status === 'fail' ? ' uinv-on' : ''}`} aria-pressed={!!a && a.status === 'fail'}
                   disabled={busy || !!saving} onClick={() => answer(c, 'fail')}>{saving === c.id + 'fail' ? '…' : T('fnBroken')}</button>
                 {c.usesBatteries && (

@@ -327,6 +327,23 @@ unnoticed.
   card keeps only the steps, and the finish box says it in one line
   ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
   "📋 Ver lo que falta".
+- **Fine unless reported.** On the cleaning service's page everything
+  counts as fine unless reported. The apartment has one question,
+  "🏠 ¿Todo bien en el apartamento?" (`ApartmentCheck`, id
+  `uinv-area-check`): "✓ Todo está bien" confirms every area still to
+  confirm and every ★ item not yet confirmed in one go (`/acks`; items at
+  the number typed, otherwise as expected), so the server's
+  `areasUnchecked` / `itemsUnchecked` are satisfied. Problems are
+  reported where they are: "✗ Hay un problema" on an area (by-area mode;
+  general mode: the apartment comment on the card), a different count or
+  "⚠️ Daño" on an item; the card lists what was reported and its button
+  then reads "✓ Lo demás está bien". There is no per-area "✓ Todo bien"
+  or per-item "✓ Completo y sin daño" any more; "Deshacer" on the card
+  opens it all again. The working checks work the same way: "✓ Todo
+  funciona (n)" (or "✓ Lo demás funciona"), each check has only "✗ No
+  funciona" (and 🔋), with "✓ Sí funciona" to take a failure back. Step by
+  step, each of those steps shows "1" left (one tap); on one page, "Lo que
+  te falta" has one line for the apartment.
 - **Step by step.** The cleaning service's page shows one step at a
   time (`components/Steps.jsx`): "Paso 2 de 5 · 🔌 Pruebas" and a chip
   per step with how many are left (✓ when done; none on the last), then

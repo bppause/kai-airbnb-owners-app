@@ -112,6 +112,13 @@ export const UINV_CSS = `
 .uinv-moremenu-list{display:grid;gap:8px;padding:0 10px 10px}
 .uinv-moremenu-list .uinv-btn{text-align:left}
 .uinv-layout-switch{margin:0 0 10px}
+.uinv-apt-check{background:#f3faf6;border-color:#86c5a0}
+.uinv-apt-check .uinv-help{margin:6px 0 10px}
+.uinv-apt-btn{width:100%;min-height:52px;font-size:1rem}
+.uinv-apt-done{margin:6px 0 8px;font-weight:700;color:#0b5f3a}
+.uinv-apt-issues{margin:0 0 10px;padding:8px 10px;border-radius:10px;background:#fff4f2;border:1px solid #f0b8ae;font-size:.9rem}
+.uinv-apt-issues ul{margin:4px 0 0;padding-left:18px}
+.uinv-apt-list-title{margin:4px 0 8px}
 .uinv-step-line{display:flex;align-items:center;gap:8px;margin:8px 0 0;font-size:.92rem;color:#17313a}
 .uinv-step-line>span{flex:1;min-width:0}
 .uinv-help-tip.uinv-step-help{position:static;flex:none}
