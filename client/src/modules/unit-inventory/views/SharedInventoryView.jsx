@@ -431,6 +431,15 @@ export default function SharedInventoryView({ token }) {
       writeStored(NAME_KEY, name.trim());
       const d = await api.post(`${base}/functions/${encodeURIComponent(check.id)}`, { name: name.trim(), status, ...(batteries ? { batteries: true } : {}) });
       setState(prev => ({ ...prev, functionAnswers: { ...prev.functionAnswers, [check.id]: d.answer } }));
+      // Works: on to the next one still to answer (a failure opens the
+      // damage report instead). After the last, to "Siguiente".
+      if (status === 'ok') {
+        const nextCheck = functionChecks.find(c => c.id !== check.id && !functionAnswers[c.id]);
+        setTimeout(() => {
+          const el = nextCheck ? document.getElementById(`uinv-fn-${nextCheck.id}`) : document.querySelector('.uinv-step-foot');
+          if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }, 120);
+      }
       return true;
     } catch (e) {
       setMsg({ err: true, text: e?.message || String(e) });
@@ -459,6 +468,17 @@ export default function SharedInventoryView({ token }) {
   const inRequiredArea = (it) => !areasExempt.some(x => (x.areaEn || '') === (it.areaEn || '') && (x.areaEs || '') === (it.areaEs || ''));
   const unacked = items.filter(it => it.countRequired && !isAcked(it));
   const goToNextStar = () => { if (unacked.length) { setSearch(''); goToItem(unacked[0]); } };
+  // A ★ item just marked: its area folds once all its ★ items are, and —
+  // `move` — the page goes on to the next one to mark (or, after the
+  // last, to "🏠 ¿Todo bien en el apartamento?").
+  const afterStar = (it, move) => {
+    const k = areaKey(it.areaEn, it.areaEs);
+    const left = unacked.filter(x => x.id !== it.id);
+    if (!left.some(x => areaKey(x.areaEn, x.areaEs) === k)) foldOf(k).close(k);
+    if (!move) return;
+    if (left.length) goToItem(left[0]);
+    else setTimeout(() => { const el = document.getElementById('uinv-area-check'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 120);
+  };
   const confirmItems = async (list, undo = false) => {
     if (!haveName()) return false;
     const payload = [];
@@ -521,9 +541,9 @@ export default function SharedInventoryView({ token }) {
     return (
       <div className="uinv-ack uinv-ack-two">
         <button type="button" className={`uinv-btn uinv-ack-btn${allThere ? ' uinv-btn-ok' : ' uinv-btn-warn'}`} disabled={busy}
-          onClick={() => confirmItems([{ it, count: typed(it).count }])}>{T(allThere ? 'ackOk' : 'ackBtnIssue')}</button>
+          onClick={async () => { if (await confirmItems([{ it, count: typed(it).count }])) afterStar(it, true); }}>{T(allThere ? 'ackOk' : 'ackBtnIssue')}</button>
         <button type="button" className="uinv-btn uinv-btn-danger uinv-ack-problem" disabled={busy}
-          onClick={async () => { if (await confirmItems([{ it, count: typed(it).count, status: 'issue' }])) openDamage(it); }}>{T('ackProblem')}</button>
+          onClick={async () => { if (await confirmItems([{ it, count: typed(it).count, status: 'issue' }])) { afterStar(it, false); openDamage(it); } }}>{T('ackProblem')}</button>
       </div>
     );
   };

@@ -339,7 +339,12 @@ unnoticed.
   areas' other items); until every ★ item is marked the card says "Primero
   marca cada artículo ★ … 2 de 5 listos" with "★ Ir al siguiente
   artículo", and each ★ area's heading shows "⏳ 2 por marcar" / "✓ Listo".
-  (This replaces requiring each ★ area to be opened.)
+  (This replaces requiring each ★ area to be opened.) After "✓ Está bien"
+  the page goes on to the next ★ item to mark (opening its area), and
+  after the last to the apartment card; an area whose ★ items are all
+  marked folds ("✗ Problema" folds it too, without moving: the damage
+  report opens). After "✓ Funciona" or "🔋" the next test still to answer
+  comes into view, and after the last, "Siguiente".
 - **Open the ★ areas, list the rest.** The apartment step (and the ★
   view on one page) lists the areas with ★ items first, under "★ Para
   contar (n)", then every other area of the apartment under "Otras áreas
