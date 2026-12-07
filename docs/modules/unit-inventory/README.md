@@ -327,6 +327,19 @@ unnoticed.
   card keeps only the steps, and the finish box says it in one line
   ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
   "📋 Ver lo que falta".
+- **Open the ★ areas, list the rest.** The apartment step (and the ★
+  view on one page) lists the areas with ★ items first, under "★ Para
+  contar (n)", then every other area of the apartment under "Otras áreas
+  del apartamento (n)" — one line each, folded (their own folding, always
+  closed at first), no badge, opened only to report something (they then
+  show all their items and "✗ Hay un problema"). Each ★ area must be
+  opened at the visit: its heading reads "👀 Ábrela" until then and "✓
+  Vista" after; the card says "Primero abre cada área con ★ y cuenta sus
+  artículos: 1 de 3 vistas" with "👀 Abrir la siguiente área ★" in place
+  of "✓ Todo está bien", and finishing first says so and opens the next.
+  Opened areas are kept on the phone for the visit (`kai_inventory_seen:`
+  + token, 12 hours) and cleared when the count is completed. Enforced on
+  the page only; the server still asks for the areas to be confirmed.
 - **Each person's own visit.** Everyone who opens the checklist does
   their own visit: what they type and confirm
   (`unit_inventory_visit_items`, keyed by `visitor`: `p:<person id>` for a

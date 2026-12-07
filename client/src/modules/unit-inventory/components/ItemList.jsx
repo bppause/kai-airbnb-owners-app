@@ -18,9 +18,10 @@ const FOLD_FROM = 40;
 // Which areas are folded. The default (folded or not) is decided once,
 // when the list first loads, so adding the item that crosses the
 // threshold doesn't suddenly fold everything.
-export function useAreaFolding() {
+// `startFolded`: true to start with every area folded whatever the size.
+export function useAreaFolding(startFolded = null) {
   const [folded, setFolded] = useState({});
-  const [foldDefault, setFoldDefault] = useState(null);
+  const [foldDefault, setFoldDefault] = useState(startFolded);
   const isFolded = (key) => (key in folded ? folded[key] : !!foldDefault);
   return {
     isFolded,
@@ -145,10 +146,11 @@ function ItemCard({ item, lang, value, diff, dirty, busy, expectedLabel, opened,
 // `headActionFor(item)` returns a button kept in view at the top right of
 // the item even when it is folded on a phone (the cleaning service's
 // ⚠️ Damage).
+// `listBar` false: no "Open all areas" button.
 // `keepAreas` (a Set of area keys, with `allItems`) lists those areas even
 // when none of their items is shown — the cleaning service's ★ view keeps
 // the areas still to confirm that have no ★ items — in the full list's order.
-export function ItemList({ items, lang, folding, forceOpen = false, busy, expectedLabel, valueOf, diffOf, isDirty, onChange, actionsFor, onRequired, moreLabel, photosFor, proofFor, flashId, headActionFor, onRenameArea, areaExtra, areaBadge, areaFooter, badgeFor, ackFor, areaBarExtra, keepAreas, allItems }) {
+export function ItemList({ items, lang, folding, forceOpen = false, busy, expectedLabel, valueOf, diffOf, isDirty, onChange, actionsFor, onRequired, moreLabel, photosFor, proofFor, flashId, headActionFor, onRenameArea, areaExtra, areaBadge, areaFooter, badgeFor, ackFor, areaBarExtra, keepAreas, allItems, listBar = true }) {
   const T = (k, v) => tr(lang, k, v);
   // Items opened by hand on a narrow screen, by id.
   const [openedItems, setOpenedItems] = useState({});
@@ -160,7 +162,7 @@ export function ItemList({ items, lang, folding, forceOpen = false, busy, expect
   const anyFolded = !forceOpen && keys.some(k => folding.isFolded(k));
   return (
     <>
-      {groups.length > 1 && !forceOpen && (
+      {listBar && groups.length > 1 && !forceOpen && (
         <div className="uinv-row uinv-listbar">
           <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => folding.setAll(keys, !anyFolded)}>
             {anyFolded ? `▾ ${T('openAll')}` : `▸ ${T('closeAll')}`}

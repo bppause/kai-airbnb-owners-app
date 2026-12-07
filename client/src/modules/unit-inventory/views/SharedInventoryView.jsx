@@ -53,6 +53,9 @@ const AREAS_NOTE_KEY = 'kai_inventory_areas_note:';
 const AREA_NOTES_KEY = 'kai_inventory_area_notes:';
 // 'steps' (one step at a time, the default) or 'page' (everything at once).
 const LAYOUT_KEY = 'kai_inventory_layout';
+// The areas with ★ items opened at this visit, per link (for half a day).
+const SEEN_KEY = 'kai_inventory_seen:';
+const SEEN_TTL_MS = 12 * 60 * 60 * 1000;
 // Unsaved counts older than this are dropped rather than restored: the
 // unit has likely been counted again since.
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -140,6 +143,25 @@ export default function SharedInventoryView({ token }) {
   // only what's required shows by default.
   const [showAllList, setShowAllList] = useState(false);
   const folding = useAreaFolding();
+  // The areas without ★ items, listed after those to count: one line
+  // each, folded, opened only to report something.
+  const otherFolding = useAreaFolding(true);
+  // The areas with ★ items opened at this visit (they must be, before
+  // "✓ Todo está bien"), kept on the phone for the visit.
+  const [seenAreas, setSeenState] = useState(() => {
+    try {
+      const v = JSON.parse(readStored(SEEN_KEY + token) || 'null');
+      return v && Date.now() - Date.parse(v.at) < SEEN_TTL_MS ? v.keys || [] : [];
+    } catch (_e) { return []; }
+  });
+  const markSeen = (keys) => setSeenState(prev => {
+    const add = keys.filter(k => !prev.includes(k));
+    if (!add.length) return prev;
+    const next = [...prev, ...add];
+    writeStored(SEEN_KEY + token, JSON.stringify({ at: new Date().toISOString(), keys: next }));
+    return next;
+  });
+  const clearSeen = () => { setSeenState([]); writeStored(SEEN_KEY + token, ''); };
   // The history section: closed (''), 'reports' or 'changes'; and the
   // changes once fetched.
   const [histTab, setHistTab] = useState('');
@@ -319,7 +341,7 @@ export default function SharedInventoryView({ token }) {
     const note = state.areaMode === 'all' ? areasNote.trim() : '';
     const perArea = state.areaMode === 'all' ? [] : Object.values(areaNotes).filter(a => a && a.note);
     const ok = await send('checks', { updates, ...(note ? { areasNote: note } : {}), ...(perArea.length ? { areaNotes: perArea } : {}) }, T('countDoneSaved'));
-    if (ok) { setAreasNote(''); setAreaNotes({}); }
+    if (ok) { setAreasNote(''); setAreaNotes({}); clearSeen(); }
     return ok;
   };
   // Sends a damage report (with its photos) to the owner. Unsaved counts
@@ -490,6 +512,11 @@ export default function SharedInventoryView({ token }) {
   // "🏠 ¿Todo bien en el apartamento?" not answered yet: says so and goes there.
   const haveApt = () => {
     if (!unacked.length && !areasLeft.length) return true;
+    if (unseenStar.length) {
+      setMsg({ err: true, text: T('aptOpenMissing', { n: unseenStar.length }) });
+      openNextStar();
+      return false;
+    }
     setMsg({ err: true, text: T('aptMissing') });
     goToAreaCheck();
     return false;
@@ -576,22 +603,15 @@ export default function SharedInventoryView({ token }) {
   // the whole inventory, and a folded-away list unfolds.
   const revealArea = (key) => {
     setSearch('');
-    if (showing === 'required' && plainAreaKeys.has(key)) setView('all');
     if (!requiredItems.length) setShowAllList(true);
     goToArea(key);
   };
   // The areas checklist, just before the video.
   const goToAreaCheck = () => (steps ? goStep('areas') : reveal('uinv-area-check', 'start'));
   const goToArea = (key) => {
-    folding.open(key);
-    // Step by step: an area to confirm, or one with ★ items, is in the
-    // areas step; any other in the whole inventory.
-    if (steps) {
-      const g = groupByKey.get(key);
-      const inStep = g && (!isExempt(g) || g.items.some(it => it.countRequired));
-      if (!inStep) { setView('all'); setShowAllList(true); }
-      setStepKey(inStep ? 'areas' : 'inventory');
-    }
+    foldOf(key).open(key);
+    // Step by step, every area is in the apartment step.
+    if (steps) setStepKey('areas');
     setTimeout(() => { const el = document.getElementById('uinv-area-' + encodeURIComponent(key)); if (el) el.scrollIntoView({ block: 'start' }); }, 80);
   };
   // Whether something in the area is off: a number typed that isn't the
@@ -637,7 +657,7 @@ export default function SharedInventoryView({ token }) {
     const ok = todo.length ? await confirmItems(todo) : true;
     if (!ok) return false;
     setAreaNotes(prev => ({ ...prev, [full.key]: { areaEn: full.areaEn || '', areaEs: full.areaEs || '', status: 'issue', note } }));
-    folding.close(full.key);
+    foldOf(full.key).close(full.key);
     return true;
   };
   const problemOf = (key) => (areaNotes[key] && areaNotes[key].status === 'issue' ? areaNotes[key].note : '');
@@ -678,7 +698,7 @@ export default function SharedInventoryView({ token }) {
     tasks.length > 0 && { key: 'notes', icon: '📝', label: T('stepNotes'), left: tasksLeft.length, hint: T('stepLineNotes'), help: 'notes' },
     functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length ? 1 : 0, hint: T('stepLineFn'), help: 'fn' },
     (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🏠', label: T('stepAreas'), left: aptOpen ? 1 : 0,
-      hint: T(areaMode === 'all' ? 'stepLineAreasAll' : 'stepLineAreas'), help: ['count', 'problem'] },
+      hint: T(areaMode === 'all' ? 'stepLineAreasAll' : requiredItems.length ? 'stepLineAreas' : 'stepLineAreasPlain'), help: ['count', 'problem'] },
     videoRequired && { key: 'video', icon: '🎥', label: T('stepVideo'), left: videoDone ? 0 : 1, hint: T('stepLineVideo'), help: 'video' },
     { key: 'finish', icon: '✅', label: T('stepFinish'), left: 0, final: true, hint: T('stepLineFinish'), help: 'finish' },
   ].filter(Boolean);
@@ -716,8 +736,25 @@ export default function SharedInventoryView({ token }) {
   // to confirm without ★ items as a heading and the buttons, and the
   // rest of an area only when its switch is on.
   const stepItems = items.filter(it => it.countRequired || shownAreas.has(areaKey(it.areaEn, it.areaEs)));
-  const renderList = (listItems, inStep) => (
-        <ItemList items={listItems} lang={lang} folding={folding} forceOpen={!!needle && !inStep} busy={busy} expectedLabel={T('expected')}
+  // The areas with ★ items first (each must be opened, to count), then
+  // every other area of the apartment, one line each, folded — opened
+  // only to report something missing or damaged.
+  const starGroups = allGroups.filter(g => g.items.some(it => it.countRequired));
+  const starKeys = new Set(starGroups.map(g => g.key));
+  const otherGroups = allGroups.filter(g => !starKeys.has(g.key));
+  // Split like that step by step, and on one page in the ★ view.
+  const splitShown = steps || (showing === 'required' && !needle && !listHidden);
+  const foldOf = (key) => (splitShown && !starKeys.has(key) ? otherFolding : folding);
+  // An area with ★ items counts as seen once opened while the list is on screen.
+  const listOnScreen = steps ? curStep === 'areas' : !listHidden;
+  if (listOnScreen) {
+    const openNow = starGroups.filter(g => !folding.isFolded(g.key)).map(g => g.key);
+    if (openNow.some(k => !seenAreas.includes(k))) markSeen(openNow);
+  }
+  const unseenStar = aptOpen ? starGroups.filter(g => !seenAreas.includes(g.key)) : [];
+  const openNextStar = () => { if (unseenStar.length) goToArea(unseenStar[0].key); };
+  const renderList = (listItems, inStep, fold = folding) => (
+        <ItemList items={listItems} lang={lang} folding={fold} listBar={fold === folding} forceOpen={!!needle && !inStep} busy={busy} expectedLabel={T('expected')}
           valueOf={typed} diffOf={diffOf} isDirty={isDirty} onChange={setTyped} moreLabel={T('addNote')} photosFor={photosFor} proofFor={proofFor}
           ackFor={ackFor}
           badgeFor={it => (<>
@@ -729,8 +766,10 @@ export default function SharedInventoryView({ token }) {
             {openDamageOf(it) ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null}
           </>)}
           areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
-            : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
-          allItems={items} keepAreas={inStep || (showing === 'required' && !needle) ? plainAreaKeys : undefined}
+            : !starKeys.has(g.key) ? null
+              : seenAreas.includes(g.key) ? <span className="uinv-area-seen">{T('areaSeen')}</span>
+                : <span className="uinv-area-pend">{T('areaOpenIt')}</span>)}
+          allItems={items}
           areaFooter={needle && !inStep ? undefined : (g => {
             const full = groupByKey.get(g.key) || g;
             if (isExempt(full)) return null;
@@ -748,7 +787,7 @@ export default function SharedInventoryView({ token }) {
             // Everything is fine unless reported: here only "✗ Hay un
             // problema", and in the ★ view a switch to see everything that
             // should be in the area (off by default).
-            const canShowAll = (inStep || showing === 'required') && full.items.some(it => !it.countRequired);
+            const canShowAll = (inStep || showing === 'required') && starKeys.has(g.key) && full.items.some(it => !it.countRequired);
             const showAll = shownAreas.has(g.key);
             return (
               <div className="uinv-area-foot">
@@ -767,6 +806,19 @@ export default function SharedInventoryView({ token }) {
           )} />
   );
 
+  const renderSplit = (inStep) => (
+    <>
+      {starGroups.length > 0 && <h3 className="uinv-split-title">{T('splitStar', { n: starGroups.length })}</h3>}
+      {starGroups.length > 0 && renderList(items.filter(it => starKeys.has(areaKey(it.areaEn, it.areaEs)) && (it.countRequired || shownAreas.has(areaKey(it.areaEn, it.areaEs)))), inStep)}
+      {otherGroups.length > 0 && (
+        <>
+          <h3 className="uinv-split-title">{T('splitOther', { n: otherGroups.length })}</h3>
+          <p className="uinv-meta uinv-split-help">{T('splitOtherHelp')}</p>
+          {renderList(items.filter(it => !starKeys.has(areaKey(it.areaEn, it.areaEs))), inStep, otherFolding)}
+        </>
+      )}
+    </>
+  );
   const proposeForm = proposing
     ? <ProposeItemForm onHelp={openHelp} lang={lang} areas={groupByArea(items, lang).filter(g => g.areaEn || g.areaEs)} busy={busy} onSend={propose} onCancel={() => setProposing(false)} />
     : null;
@@ -777,6 +829,7 @@ export default function SharedInventoryView({ token }) {
     : null;
   const aptCheckOf = (compact) => (
     <ApartmentCheck lang={lang} open={aptOpen} who={aptWho} issues={aptIssues} busy={busy} mode={areaMode} compact={compact}
+      toOpen={unseenStar.length} starTotal={starGroups.length} onOpenNext={openNextStar}
       onHelp={compact ? undefined : openHelp} onAllGood={allGoodApartment} onUndo={undoApartment} note={areasNote} onNote={setAreasNote} />
   );
 
@@ -954,8 +1007,7 @@ export default function SharedInventoryView({ token }) {
       {steps && curStep === 'areas' && (
         <div className="uinv-step-areas" id="uinv-step-areas">
           {aptCheckOf(true)}
-          <p className="uinv-meta uinv-apt-list-title">{T('aptListTitle')}</p>
-          {renderList(stepItems, true)}
+          {renderSplit(true)}
         </div>
       )}
       {items.length > 0 && show('inventory') && (
@@ -978,7 +1030,7 @@ export default function SharedInventoryView({ token }) {
           )}
           {visible.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('noMatches')}</p>}
           {/* A search opens every area that has a match, whatever was folded. */}
-          {renderList(visible, false)}
+          {splitShown ? renderSplit(false) : renderList(visible, false)}
           </>}
         </>
       )}
