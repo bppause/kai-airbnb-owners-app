@@ -82,7 +82,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   const [draft, setDraft] = useState({});
   // Hoy (what needs you), Inventario, Personal, Ajustes, the reports and
   // the history; the last one used is remembered on this device.
-  const [tab, setTabState] = useState(() => initialTab || readOwnerTab());
+  // (A tab asked for by a link becomes the one remembered, so a reload keeps it.)
+  const [tab, setTabState] = useState(() => { if (initialTab) writeOwnerTab(initialTab); return initialTab || readOwnerTab(); });
   const setTab = (t) => { setTabState(t); writeOwnerTab(t); };
   const [form, setForm] = useState(null);
   // Whether the server can translate between the two languages.

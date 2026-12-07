@@ -212,12 +212,13 @@ export default function App() {
       setTimeout(() => openIncidentDetail(incId), 120);
     }
   }, [loading, incidents]);
-  // ── Email deep-link: ?unitInventory=<listingId>[&tab=reports|history][&check=<checkId>]
-  // opens that unit's inventory (from the "inventory completed" email) on
-  // the tab asked for, with that checkout's report open. Only for a unit
+  // ── ?unitInventory=<listingId>[&tab=…][&check=<checkId>] opens that unit's
+  // inventory: from the "inventory completed" email (on the tab asked for,
+  // with that checkout's report open), and after a reload while it was
+  // open (see below: the address carries the open unit). Only for a unit
   // the signed-in owner can see; the server checks ownership anyway. The
-  // parameters are then dropped from the address so a reload doesn't
-  // reopen it. ──
+  // tab and report are then dropped from the address, so a reload opens
+  // the tab last used. ──
   const _inventoryLinkApplied = useRef(false);
   useEffect(() => {
     if (_inventoryLinkApplied.current || loading || !user || !listings.length) return;
@@ -227,16 +228,32 @@ export default function App() {
     _inventoryLinkApplied.current = true;
     const listing = listings.find(l => l.id === unitId);
     if (listing) {
-      const tab = ['reports', 'history'].includes(params.get('tab')) ? params.get('tab') : 'items';
+      const tab = ['today', 'items', 'people', 'settings', 'reports', 'history'].includes(params.get('tab')) ? params.get('tab') : undefined;
       setView('my');
       setTimeout(() => setModal({ type: 'unitInventory', data: listing, tab, checkId: params.get('check') || '' }), 150);
     }
     try {
-      ['unitInventory', 'tab', 'check'].forEach(k => params.delete(k));
+      (listing ? ['tab', 'check'] : ['unitInventory', 'tab', 'check']).forEach(k => params.delete(k));
       const q = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash);
     } catch (_e) { /* keep the address as it is */ }
   }, [loading, user, listings]);
+  // The open inventory stays in the address (?unitInventory=<listingId>), so
+  // a reload keeps it open until it is closed. Not touched while a link to
+  // one is still waiting to be opened (before the data has loaded).
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const want = modal?.type === 'unitInventory' && modal.data ? String(modal.data.id) : null;
+      const have = params.get('unitInventory');
+      if (have === want) return;
+      if (!want && have && !_inventoryLinkApplied.current) return;
+      if (want) params.set('unitInventory', want);
+      else ['unitInventory', 'tab', 'check'].forEach(k => params.delete(k));
+      const q = params.toString();
+      window.history.replaceState(window.history.state, '', window.location.pathname + (q ? `?${q}` : '') + window.location.hash);
+    } catch (_e) { /* keep the address as it is */ }
+  }, [modal]);
   // ── ?action=report deep-link: opens report modal after auth + data load ──
   const _reportLinkApplied = useRef(false);
   useEffect(() => {
