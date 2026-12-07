@@ -327,6 +327,19 @@ unnoticed.
   card keeps only the steps, and the finish box says it in one line
   ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
   "📋 Ver lo que falta".
+- **Each test and ★ item answered.** The working checks have no one-tap
+  "Todo funciona" on the cleaning service's page: each is answered "✓
+  Funciona" or "✗ No funciona". Every ★ item, whatever its area, is
+  answered on its own: "✓ Está bien" (or "✓ Revisado (con faltante o
+  daño)" when the number differs or it has an open damage report) or "✗
+  Problema" (`/acks` with `status: 'issue'`, a problem whatever the count;
+  the damage report then opens for it). The server refuses the count
+  until every ★ item is confirmed (`itemsUnchecked`, checked before the
+  areas). "✓ Todo está bien" then confirms the rest of the apartment (the
+  areas' other items); until every ★ item is marked the card says "Primero
+  marca cada artículo ★ … 2 de 5 listos" with "★ Ir al siguiente
+  artículo", and each ★ area's heading shows "⏳ 2 por marcar" / "✓ Listo".
+  (This replaces requiring each ★ area to be opened.)
 - **Open the ★ areas, list the rest.** The apartment step (and the ★
   view on one page) lists the areas with ★ items first, under "★ Para
   contar (n)", then every other area of the apartment under "Otras áreas

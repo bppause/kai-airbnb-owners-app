@@ -904,8 +904,16 @@ module.exports = function createUnitInventoryRouter(deps) {
         const confirmed = mine
           ? (r) => { const m = mine.get(r.id); return !!(m && m.checked_at && m.checked_at >= since); }
           : (r) => r.checked_at && r.checked_at >= since;
+        // Every ★ item is answered on its own ("✓ Está bien" / "✗ Problema").
+        const unchecked = allRows.filter(r => r.count_required && !confirmed(r));
+        if (unchecked.length) {
+          return {
+            error: `Confirm every ★ item first (${unchecked.length} left): "✓ Está bien" or "✗ Problema" on each.`,
+            status: 400, itemsUnchecked: unchecked.map(r => r.id),
+          };
+        }
         // Every area the owner hasn't let off: all its items confirmed
-        // ("✓ Todo bien" confirms them, ★ items included).
+        // ("✓ Todo está bien" confirms the rest).
         const exemptions = await loadAreaExemptions(listing.id);
         const areas = new Map();
         for (const r of allRows) {
@@ -917,17 +925,8 @@ module.exports = function createUnitInventoryRouter(deps) {
         const open = [...areas.values()].filter(a => !isExempt(a) && a.rows.some(r => !confirmed(r)));
         if (open.length) {
           return {
-            error: `Confirm every area first (${open.length} left): "✓ Todo bien en esta área" at the end of each.`,
+            error: `Confirm the apartment first (${open.length} area(s) left): "✓ Todo está bien".`,
             status: 400, areasUnchecked: open.map(a => ({ areaEn: a.areaEn, areaEs: a.areaEs })),
-          };
-        }
-        // ★ items in an area let off aren't covered by an area: each is
-        // confirmed on its own.
-        const unchecked = [...areas.values()].filter(isExempt).flatMap(a => a.rows).filter(r => r.count_required && !confirmed(r));
-        if (unchecked.length) {
-          return {
-            error: `Confirm every ★ item first (${unchecked.length} left): counted and checked for damage or missing.`,
-            status: 400, itemsUnchecked: unchecked.map(r => r.id),
           };
         }
       }
@@ -2991,11 +2990,13 @@ module.exports = function createUnitInventoryRouter(deps) {
         const now = new Date().toISOString();
         const updates = list.filter(x => x.count !== undefined || x.note !== undefined)
           .map(x => ({ itemId: String(x.itemId), ...(x.count !== undefined ? { count: x.count } : {}), ...(x.note !== undefined ? { note: x.note } : {}) }));
+        // "✗ Problema" (status 'issue') is a problem whatever the count.
+        const flagged = new Set(list.filter(x => x && x.status === 'issue').map(x => String(x.itemId)));
         saved = await saveVisitItems({
           listing, visitor, updates, ids,
           extra: (row, item) => ({
             checked_at: now, checked_by: name,
-            checked_status: (row.count ?? item.current_count) >= item.baseline_count && !open.some(d => d.item_id === item.id) ? 'ok' : 'issue',
+            checked_status: !flagged.has(item.id) && (row.count ?? item.current_count) >= item.baseline_count && !open.some(d => d.item_id === item.id) ? 'ok' : 'issue',
           }),
         });
       }
@@ -3025,8 +3026,9 @@ module.exports = function createUnitInventoryRouter(deps) {
       if (fErr) return sendSupabaseError(res, fErr);
       const open = await loadDamages(listing.id, q => q.eq('status', 'open'));
       const now = new Date().toISOString();
+      const flagged = new Set(list.filter(x => x && x.status === 'issue').map(x => String(x.itemId)));
       for (const r of fresh || []) {
-        const status = r.current_count >= r.baseline_count && !open.some(d => d.item_id === r.id) ? 'ok' : 'issue';
+        const status = !flagged.has(r.id) && r.current_count >= r.baseline_count && !open.some(d => d.item_id === r.id) ? 'ok' : 'issue';
         const { error: aErr } = await supabase.from('unit_inventory_items').update({ checked_at: now, checked_by: name, checked_status: status })
           .eq('id', r.id).eq('listing_id', listing.id);
         if (aErr) return sendSupabaseError(res, aErr);
