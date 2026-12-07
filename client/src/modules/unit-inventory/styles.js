@@ -42,6 +42,10 @@ export const UINV_CSS = `
 .uinv-tabs{display:flex;gap:6px;margin:0 0 14px;flex-wrap:wrap}
 .uinv-tab{border:1px solid rgba(47,79,58,.2);background:#fff;border-radius:999px;padding:7px 18px;min-height:40px;font-weight:700;font-size:.9rem;cursor:pointer;color:#17313a}
 .uinv-tab-on{background:linear-gradient(135deg,#0b7f4f,#0b7f8c);color:#fff;border-color:transparent}
+.uinv-tab{display:inline-flex;align-items:center;gap:6px}
+.uinv-tab-n{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#fff4d6;color:#7a5200;font-size:.78rem}
+.uinv-tab-on .uinv-tab-n{background:rgba(255,255,255,.22);color:#fff}
+.uinv-owner-tabs .uinv-tab{white-space:nowrap;padding:7px 12px}
 .uinv-box{border:1px solid rgba(47,79,58,.18);border-radius:14px;padding:12px 14px;background:#f8fbfa;margin-bottom:12px;scroll-margin-top:calc(var(--uinv-top) + 10px)}
 .uinv-help{font-size:.8rem;color:#48656d;margin:4px 0 8px}
 .uinv-link{flex:1 1 220px;min-width:0;border:1px solid rgba(47,79,58,.24);border-radius:10px;padding:8px 10px;min-height:44px;background:#fff;font-size:16px;color:#17313a;width:100%}

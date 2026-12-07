@@ -750,7 +750,22 @@ Mounted at `/api/m/unit-inventory`.
 ## UI
 
 - **Owner:** My Units → 📦 Inventory on a unit opens
-  `components/UnitInventoryModal.jsx`.
+  `components/UnitInventoryModal.jsx`, in tabs (the last one used is
+  remembered on the device, `kai_inventory_owner_tab`; the first time,
+  Hoy):
+  - **🏠 Hoy** (with how many things need you): "Pendientes", when the
+    last count was done and when the checklist was last opened,
+    proposals, open damage and the notes for the next visit.
+  - **📦 Inventario**: add/import/organize items, the search and the list,
+    the owner's own count.
+  - **👥 Personal** (with how many haven't registered): the share link and
+    each person's link and WhatsApp invite.
+  - **⚙️ Ajustes**: which areas are checked at each visit and how (open),
+    and the working checks with their editor.
+  - **Reportes de salida** and **Historial**, as before.
+  A "Pendientes" line goes to the tab that deals with it ("faltantes" →
+  Inventario showing only what changed, staff → Personal, failed checks →
+  Reportes). Unsaved counts keep their save bar on any tab.
 - **Cleaning service:** `views/SharedInventoryView.jsx`, rendered by
   `client/src/main.jsx` in place of the app when the URL carries
   `?inventory=`. Opens in Spanish whatever the phone's language or the

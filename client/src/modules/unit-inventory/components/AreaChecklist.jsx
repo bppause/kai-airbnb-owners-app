@@ -143,12 +143,13 @@ export function AreaChecklist({ lang, groups, isDone, whoOf, hasIssue, busy, onG
 // `onSet(groups, required)` saves one or several.
 // `mode` / `onMode(mode)`: one by one ('each') or all at once ('all');
 // no mode choice when `mode` is null (database not updated yet).
-export function AreaRules({ lang, groups, isRequired, busy, onSet, mode = null, onMode }) {
+// `startOpen`: on the owner's Ajustes tab it opens unfolded.
+export function AreaRules({ lang, groups, isRequired, busy, onSet, mode = null, onMode, startOpen = false }) {
   const hasStars = (g) => g.items.some(it => it.countRequired);
   // (Each area keeps its own "Sí/No" in either mode.)
   const T = (k, v) => tr(lang, k, v);
   // Its content is only drawn while open (a long list of areas).
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   if (!groups.length) return null;
   const on = groups.filter(isRequired);
   return (
