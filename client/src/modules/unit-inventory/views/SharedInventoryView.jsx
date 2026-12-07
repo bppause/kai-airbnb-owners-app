@@ -33,6 +33,7 @@ import { FunctionCheckList, labelOf as fnLabelOf } from "../components/FunctionC
 import { CleanerTasks, taskView } from "../components/OwnerService";
 import { PendingSummary } from "../components/PendingSummary";
 import { AreaChecklist, AreaProblem } from "../components/AreaChecklist";
+import { StepNav, StepFooter, MoreMenu } from "../components/Steps";
 import CheckoutReports from "../components/Reports";
 import { HistoryList } from "../components/History";
 import { UINV_CSS } from "../styles";
@@ -50,6 +51,8 @@ const DRAFT_KEY = 'kai_inventory_draft:';
 const AREAS_NOTE_KEY = 'kai_inventory_areas_note:';
 // By area: the problems written this visit ({ [areaKey]: { areaEn, areaEs, status, note } }).
 const AREA_NOTES_KEY = 'kai_inventory_area_notes:';
+// 'steps' (one step at a time, the default) or 'page' (everything at once).
+const LAYOUT_KEY = 'kai_inventory_layout';
 // Unsaved counts older than this are dropped rather than restored: the
 // unit has likely been counted again since.
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -91,6 +94,9 @@ export default function SharedInventoryView({ token }) {
   // Counts and notes as typed, keyed by item id, until saved.
   const [draft, setDraft] = useState({});
   const [name, setName] = useState(() => readStored(NAME_KEY));
+  // A name kept from an earlier visit shows as one line ("👤 Luz ·
+  // ✏️ Cambiar") instead of the box.
+  const [nameLocked, setNameLocked] = useState(() => !!readStored(NAME_KEY).trim());
   // A registered cleaner's other apartments (from "Mis apartamentos"),
   // for switching between them from here; null until known.
   const [myUnits, setMyUnits] = useState(null);
@@ -125,6 +131,11 @@ export default function SharedInventoryView({ token }) {
   // Which items to list: null until the person picks, which means "the
   // ones to count at every checkout, if the owner flagged any".
   const [view, setView] = useState(null);
+  // One step at a time (the default) or the whole page at once; and the
+  // step on screen (null: the first one with something left).
+  const [layout, setLayoutState] = useState(() => (readStored(LAYOUT_KEY) === 'page' ? 'page' : 'steps'));
+  const setLayout = (v) => { setLayoutState(v); writeStored(LAYOUT_KEY, v); window.scrollTo(0, 0); };
+  const [stepKey, setStepKey] = useState(null);
   // With nothing marked ★, the whole list is folded away until asked for:
   // only what's required shows by default.
   const [showAllList, setShowAllList] = useState(false);
@@ -382,8 +393,7 @@ export default function SharedInventoryView({ token }) {
   const haveVideo = () => {
     if (videoDone) return true;
     setMsg({ err: true, text: T('videoMissing') });
-    const el = document.getElementById('uinv-video');
-    if (el) el.scrollIntoView({ block: 'start' });
+    reveal('uinv-video', 'start');
     return false;
   };
   const openDamage = (preset, description) => setDamaging({ preset: preset || null, description: description || '', seq: Date.now() });
@@ -419,11 +429,29 @@ export default function SharedInventoryView({ token }) {
       return false;
     }
   };
+  // "✓ Probé todo y funciona": every check not yet answered, as working.
+  const allFunctionsOk = async () => {
+    if (!haveName()) return false;
+    setMsg(null); setBusy(true);
+    try {
+      writeStored(NAME_KEY, name.trim());
+      const d = await api.post(`${base}/functions`, { name: name.trim() });
+      setState(prev => ({ ...prev, functionAnswers: { ...prev.functionAnswers, ...(d.answers || {}) } }));
+      return true;
+    } catch (e) {
+      setMsg({ err: true, text: e?.message || String(e) });
+      return false;
+    } finally { setBusy(false); }
+  };
   // ★ items: each must be confirmed this visit — counted and checked for
   // damage or missing — before the count can be finished. Confirming
   // saves the count (and note) as typed with it.
   const isAcked = (it) => !!it.checkedAt && (!ackSince || it.checkedAt >= ackSince);
-  const unacked = items.filter(it => it.countRequired && !isAcked(it));
+  // A ★ item in an area to confirm is covered by that area's "✓ Todo
+  // bien" (no tap of its own); only ★ items in areas the owner let off
+  // are confirmed one by one.
+  const inRequiredArea = (it) => !areasExempt.some(x => (x.areaEn || '') === (it.areaEn || '') && (x.areaEs || '') === (it.areaEs || ''));
+  const unacked = items.filter(it => it.countRequired && !inRequiredArea(it) && !isAcked(it));
   const confirmItems = async (list, undo = false) => {
     if (!haveName()) return false;
     const payload = [];
@@ -450,7 +478,9 @@ export default function SharedInventoryView({ token }) {
   const goToItem = (it) => {
     const k = areaKey(it.areaEn, it.areaEs);
     folding.open(k);
-    setTimeout(() => { const el = document.getElementById(`uinv-item-${it.id}`); if (el) el.scrollIntoView({ block: 'center' }); }, 50);
+    // Step by step: ★ items are in the areas step, the rest in the whole inventory.
+    if (steps) { if (!it.countRequired) { setView('all'); setShowAllList(true); } setStepKey(it.countRequired ? 'areas' : 'inventory'); }
+    setTimeout(() => { const el = document.getElementById(`uinv-item-${it.id}`); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
   };
   const haveAcks = () => {
     if (!unacked.length) return true;
@@ -459,7 +489,7 @@ export default function SharedInventoryView({ token }) {
     return false;
   };
   const ackFor = (it) => {
-    if (!it.countRequired) return null;
+    if (!it.countRequired || inRequiredArea(it)) return null;
     // Confirmed — unless the number or note was changed since: then the
     // button comes back to confirm the new one.
     if (isAcked(it) && !isDirty(it)) {
@@ -485,8 +515,7 @@ export default function SharedInventoryView({ token }) {
   const haveTasks = () => {
     if (!tasksLeft.length) return true;
     setMsg({ err: true, text: T('tasksMissing', { n: tasksLeft.length }) });
-    const el = document.getElementById('uinv-owner-notes');
-    if (el) el.scrollIntoView({ block: 'start' });
+    reveal('uinv-owner-notes', 'start');
     return false;
   };
   // True when every working check has an answer. Otherwise says so and
@@ -494,8 +523,7 @@ export default function SharedInventoryView({ token }) {
   const haveFunctions = () => {
     if (!fnLeft.length) return true;
     setMsg({ err: true, text: T('fnMissing', { n: fnLeft.length }) });
-    const el = document.getElementById('uinv-functions');
-    if (el) el.scrollIntoView({ block: 'start' });
+    reveal('uinv-functions', 'start');
     return false;
   };
   // Sends an item that isn't on the list to the owner for approval.
@@ -557,10 +585,18 @@ export default function SharedInventoryView({ token }) {
     goToArea(key);
   };
   // The areas checklist, just before the video.
-  const goToAreaCheck = () => { const el = document.getElementById('uinv-area-check'); if (el) el.scrollIntoView({ block: 'start' }); };
+  const goToAreaCheck = () => (steps ? goStep('areas') : reveal('uinv-area-check', 'start'));
   const goToArea = (key) => {
     folding.open(key);
-    setTimeout(() => { const el = document.getElementById('uinv-area-' + encodeURIComponent(key)); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
+    // Step by step: an area to confirm, or one with ★ items, is in the
+    // areas step; any other in the whole inventory.
+    if (steps) {
+      const g = groupByKey.get(key);
+      const inStep = g && (!isExempt(g) || g.items.some(it => it.countRequired));
+      if (!inStep) { setView('all'); setShowAllList(true); }
+      setStepKey(inStep ? 'areas' : 'inventory');
+    }
+    setTimeout(() => { const el = document.getElementById('uinv-area-' + encodeURIComponent(key)); if (el) el.scrollIntoView({ block: 'start' }); }, 80);
   };
   // Whether something in the area is off: a number typed that isn't the
   // expected one, or an open damage report.
@@ -620,7 +656,7 @@ export default function SharedInventoryView({ token }) {
 
   // "📋 Lo que te falta": everything still open, by name, each a way to
   // get to it (a search is cleared first so the target is on the list).
-  const jumpTo = (id, block = 'center') => { setSearch(''); setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block }); }, 50); };
+  const jumpTo = (id, block = 'center') => { setSearch(''); reveal(id, block); };
   const pendingRows = [
     { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
       chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
@@ -637,8 +673,134 @@ export default function SharedInventoryView({ token }) {
       chips: videoDone ? [] : [{ key: 'video', label: T('pendingVideoChip'), onClick: () => jumpTo('uinv-video', 'start') }] },
   ].filter(r => r.chips.length);
   const pendingTotal = pendingRows.reduce((n, r) => n + (r.n !== undefined ? r.n : r.chips.length), 0);
-  const goToPending = () => { const el = document.getElementById('uinv-todo'); if (el) el.scrollIntoView({ block: 'start' }); };
-  const goToFinish = () => { const el = document.querySelector('.uinv-done'); if (el) el.scrollIntoView({ block: 'center' }); };
+  // What's left: on one page, the "Lo que te falta" box; step by step,
+  // the first step with something left.
+  const goToPending = () => (steps ? goStep(firstLeft) : reveal('uinv-todo', 'start'));
+  const goToFinish = () => {
+    if (steps) { goStep('finish'); return; }
+    const el = document.querySelector('.uinv-done'); if (el) el.scrollIntoView({ block: 'center' });
+  };
+
+  // Step by step (the default): one step on screen at a time, in the
+  // order of the visit — the owner's notes, the checks, the areas (their
+  // ★ items inside, each confirmed at its end), the video, and finishing.
+  // The whole inventory and the history are side pages, from "Más".
+  const steps = layout === 'steps' && items.length > 0;
+  const stepsAll = [
+    tasks.length > 0 && { key: 'notes', icon: '📝', label: T('stepNotes'), left: tasksLeft.length, hint: T('stepLineNotes'), help: 'notes' },
+    functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length, hint: T('stepLineFn'), help: 'fn' },
+    (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🧹', label: T('stepAreas'), left: areasLeft.length + unacked.length,
+      hint: !listGroups.length ? T('stepLineStars') : T(areaMode === 'all' ? 'stepLineAreasAll' : 'stepLineAreas'), help: ['count', 'problem'] },
+    videoRequired && { key: 'video', icon: '🎥', label: T('stepVideo'), left: videoDone ? 0 : 1, hint: T('stepLineVideo'), help: 'video' },
+    { key: 'finish', icon: '✅', label: T('stepFinish'), left: 0, final: true, hint: T('stepLineFinish'), help: 'finish' },
+  ].filter(Boolean);
+  // Each step's one line of what to do, with "?" for the rest (the
+  // sections themselves then skip their own paragraphs: `compact`).
+  const stepInfoOf = (k) => stepsAll.find(x => x.key === k)
+    || (k === 'inventory' ? { hint: T('stepLineInventory'), help: ['count', 'problem'] } : {});
+  const firstLeft = (stepsAll.find(x => x.left > 0) || stepsAll[stepsAll.length - 1]).key;
+  const SIDE_PAGES = ['inventory', 'history'];
+  const curStep = stepKey && (SIDE_PAGES.includes(stepKey) || stepsAll.some(x => x.key === stepKey)) ? stepKey : firstLeft;
+  // The first step with something left, pinned once (finishing a step
+  // doesn't move the page by itself; "Siguiente" does).
+  if (steps && stepKey === null) setStepKey(firstLeft);
+  const show = (key) => !steps || curStep === key;
+  const scrollToId = (id, block) => setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block }); }, 80);
+  const goStep = (key) => { setStepKey(key || firstLeft); scrollToId('uinv-steps-top', 'start'); };
+  const stepOfId = (id) => (id === 'uinv-video' ? 'video'
+    : id === 'uinv-owner-notes' || id.startsWith('uinv-note-') ? 'notes'
+    : id === 'uinv-functions' || id.startsWith('uinv-fn-') ? 'fn'
+    : id === 'uinv-area-check' ? 'areas'
+    : id === 'uinv-history' ? 'history' : null);
+  // Scroll to something on the page; step by step, show its step first.
+  const reveal = (id, block = 'center') => {
+    if (steps) { const k = stepOfId(id); if (k) setStepKey(k); }
+    scrollToId(id, block);
+  };
+  const moreActions = [
+    { key: 'inventory', label: T('moreInventory'), onClick: () => { setSearch(''); setView('all'); setShowAllList(true); goStep('inventory'); } },
+    { key: 'damage', label: T('moreDamage'), danger: true, onClick: () => openDamage(null) },
+    { key: 'propose', label: T('morePropose'), onClick: () => setProposing(true) },
+    { key: 'history', label: T('moreHistory'), onClick: () => { setHistTab(h => h || 'reports'); goStep('history'); } },
+    { key: 'page', label: T('morePage'), onClick: () => setLayout('page') },
+  ];
+  // Step by step, the areas step: the ★ items in their areas, the areas
+  // to confirm without ★ items as a heading and the buttons, and the
+  // rest of an area only when its switch is on.
+  const stepItems = items.filter(it => it.countRequired || shownAreas.has(areaKey(it.areaEn, it.areaEs)));
+  const renderList = (listItems, inStep) => (
+        <ItemList items={listItems} lang={lang} folding={folding} forceOpen={!!needle && !inStep} busy={busy} expectedLabel={T('expected')}
+          valueOf={typed} diffOf={diffOf} isDirty={isDirty} onChange={setTyped} moreLabel={T('addNote')} photosFor={photosFor} proofFor={proofFor}
+          ackFor={ackFor}
+          badgeFor={it => (openDamageOf(it)
+            ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
+          areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
+            : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
+          allItems={items} keepAreas={inStep ? plainAreaKeys : undefined}
+          areaFooter={needle && !inStep ? undefined : (g => {
+            const full = groupByKey.get(g.key) || g;
+            if (isExempt(full)) return null;
+            if (areaConfirmed(g.key)) {
+              const who = (full.items.find(it => it.checkedBy) || {}).checkedBy || '';
+              return (
+                <div className="uinv-area-foot uinv-ack uinv-ack-ok">
+                  <span>{T('areaDone', { who })}{problemOf(g.key) ? <span className="uinv-area-problem-note">{T('areaProblemShow', { note: problemOf(g.key) })}</span> : null}</span>
+                  <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => undoArea(full)}>{T('taskUndo')}</button>
+                </div>
+              );
+            }
+            // The owner wants all areas confirmed at once: no button here
+            // (step by step, that button is just under the list).
+            if (areaMode === 'all') {
+              if (inStep) return null;
+              return (
+                <div className="uinv-area-foot">
+                  <span className="uinv-meta uinv-area-how">{T('areaAllFoot')}</span>
+                  <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => reveal('uinv-area-check', 'start')}>{T('areaAllGo')}</button>
+                </div>
+              );
+            }
+            const issue = areaHasIssue(full);
+            // In the ★ view: a switch to see everything that should be in
+            // the area before saying it is all good (off by default).
+            const canShowAll = (inStep || showing === 'required') && full.items.some(it => !it.countRequired);
+            const showAll = shownAreas.has(g.key);
+            return (
+              <div className="uinv-area-foot">
+                <span className="uinv-meta uinv-area-how">{T(issue ? 'areaFootIssue' : 'areaFootHow')}</span>
+                {canShowAll && (
+                  <button type="button" role="switch" aria-checked={showAll} className={`uinv-btn uinv-btn-sm uinv-area-showall${showAll ? ' uinv-on' : ''}`}
+                    onClick={() => toggleShownArea(g.key)}>{T(showAll ? 'areaShowAllOn' : 'areaShowAllOff', { n: full.items.length })}</button>
+                )}
+                <button type="button" className={`uinv-btn ${issue ? 'uinv-btn-warn' : 'uinv-btn-ok'}`} disabled={busy} title={T('areaAllGoodAria', { area: g.label })}
+                  onClick={() => allGood(g)}>{T(issue ? 'areaIssueBtn' : 'areaAllGood')}</button>
+                <AreaProblem lang={lang} busy={busy} areaLabel={g.label} onSave={n => problemArea(full, n)} />
+              </div>
+            );
+          })}
+          headActionFor={it => (
+            <button type="button" className="uinv-btn uinv-btn-sm uinv-btn-danger uinv-dmg-quick" disabled={busy}
+              aria-label={T('damageQuickAria', { name: primaryText(lang, it.nameEn, it.nameEs) })} onClick={() => openDamage(it)}>{T('damageQuick')}</button>
+          )} />
+  );
+
+  const proposeForm = proposing
+    ? <ProposeItemForm onHelp={openHelp} lang={lang} areas={groupByArea(items, lang).filter(g => g.areaEn || g.areaEs)} busy={busy} onSend={propose} onCancel={() => setProposing(false)} />
+    : null;
+  const damageForm = damaging
+    ? <DamageForm onHelp={openHelp} key={damaging.seq} lang={lang} areas={groupByArea(items, lang)} preset={damaging.preset} presetDescription={damaging.description} openDamages={[...openDamages, ...damages.filter(d => !openDamages.some(o => o.id === d.id))]} busy={busy} onSend={reportDamage} onCancel={() => setDamaging(null)}
+        loadFirst={photoStore.loadFirst}
+        suggest={suggestEnabled ? (photo, description) => api.post(`${base}/damages/suggest`, { name: name.trim(), photo: photo || undefined, description }) : undefined} />
+    : null;
+  const areaChecklistOf = (compact) => (
+    <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={compact ? undefined : openHelp} compact={compact}
+      isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
+      onGo={revealArea} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
+      onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
+      onProblem={problemArea} problemOf={problemOf} />
+  );
+  const areaChecklist = areaChecklistOf(false);
+  const areaChecklistCompact = areaChecklistOf(true);
 
   return shell(
     <>
@@ -670,7 +832,7 @@ export default function SharedInventoryView({ token }) {
           )}
         </div>
       )}
-      {showIntro && (
+      {showIntro && !steps && (
         <CleanerIntro lang={lang} videoRequired={videoRequired}
           onDismiss={dismissIntro} onHelp={() => { dismissIntro(); openHelp('all'); }} />
       )}
@@ -678,14 +840,13 @@ export default function SharedInventoryView({ token }) {
         <CleanerHelp key={[].concat(helpTopic).join()} lang={lang} required={requiredItems.length} videoRequired={videoRequired} proofEnabled={proofEnabled} functions={functionChecks.length}
           notes={tasks.length} topic={helpTopic === 'all' ? null : helpTopic} onClose={closeHelp} />
       )}
-      <div className="uinv-box uinv-task">
+      {!steps && <div className="uinv-box uinv-task">
         <h2>{T('taskTitle')}</h2>
         <ol>
           {requiredItems.length > 0 && (
             <li>
               <strong>{T('taskCountReq', { n: requiredItems.length })}</strong>
               <small>{T('taskCountHow')}{proofEnabled ? ` ${T('taskPhotoOptional')}` : ''}</small>
-              <div className={`uinv-progress${unacked.length ? '' : ' uinv-progress-done'}`}>{T('ackProgress', { done: requiredItems.length - unacked.length, n: requiredItems.length })}</div>
             </li>
           )}
           <li>
@@ -695,34 +856,26 @@ export default function SharedInventoryView({ token }) {
           {tasks.length > 0 && (
             <li>
               <strong>{T('taskStep', { n: tasks.length })}</strong>
-              <div className={`uinv-progress${!tasksLeft.length ? ' uinv-progress-done' : ''}`}>{T('taskStepProgress', { done: tasks.length - tasksLeft.length, n: tasks.length })}</div>
             </li>
           )}
           {functionChecks.length > 0 && (
             <li>
               <strong>{T('taskFunctions', { n: functionChecks.length })}</strong>
-              <div className={`uinv-progress${!fnLeft.length ? ' uinv-progress-done' : ''}`}>{T('fnProgress', { done: functionChecks.length - fnLeft.length, n: functionChecks.length })}</div>
             </li>
           )}
           {listGroups.length > 0 && (
             <li>
               <strong>{T('taskAreas', { n: listGroups.length })}</strong>
-              <div className="uinv-areas-progress">
-                <span className={`uinv-progress${nextArea ? '' : ' uinv-progress-done'}`} style={{ margin: 0 }}>
-                  {nextArea ? T('areasProgress', { done: listGroups.filter(g => isReviewed(g.key)).length, n: listGroups.length }) : T('areasAllDone')}
-                </span>
-              </div>
             </li>
           )}
           {videoRequired && (
             <li>
               <strong>{T('taskVideo')}</strong>
-              <div className={`uinv-progress${videoDone ? ' uinv-progress-done' : ''}`}>{T(videoDone ? 'taskVideoDone' : 'taskVideoPending')}</div>
             </li>
           )}
           <li><strong>{T('taskFinish')}</strong></li>
         </ol>
-      </div>
+      </div>}
 
       {person && cleaner && !cleaner.registered && !reg.done ? (
         <div className="uinv-box uinv-register" id="uinv-register">
@@ -768,12 +921,19 @@ export default function SharedInventoryView({ token }) {
             {reg.done.phone && <a className="uinv-btn" href={saveInWhatsappHref(lang, reg.done.phone, reg.done.hubToken)} target="_blank" rel="noopener noreferrer">{T('hubSaveWa')}</a>}
           </div>
         </div>
+      ) : person && steps ? (
+        <p className="uinv-hello-line uinv-hello">{T('helloLine', { name: person.name })}</p>
       ) : person ? (
         <div className="uinv-box uinv-hello">
           <h2 style={{ margin: 0 }}>{T('sharedHello', { name: person.name })}</h2>
           <p className="uinv-help" style={{ marginBottom: 0 }}>{T('sharedHelloHint')}</p>
           {cleaner && cleaner.registered && !hubToken && <p className="uinv-meta" style={{ marginBottom: 0 }}>{T('regAlready')}</p>}
         </div>
+      ) : nameLocked && name.trim() ? (
+        <p className="uinv-hello-line uinv-name-known">
+          <span>{T('nameKnown', { name: name.trim() })}</span>
+          <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => { setNameLocked(false); setTimeout(() => { if (nameRef.current) nameRef.current.focus(); }, 0); }}>{T('nameChange')}</button>
+        </p>
       ) : (
         <div className="uinv-box">
           <label className="uinv-field">{T('yourName')}
@@ -784,20 +944,42 @@ export default function SharedInventoryView({ token }) {
         </div>
       )}
 
-      {items.length > 0 && <PendingSummary lang={lang} rows={pendingRows} onFinish={goToFinish} onHelp={openHelp} />}
-
-      {videoRequired && !videoDone && (
-        <div className="uinv-box uinv-video-alert" role="note">
-          <h2>{T('videoAlertTitle')}</h2>
-          <p className="uinv-help" style={{ marginTop: 0 }}>{T('videoAlertBody')}</p>
-          <button type="button" className="uinv-btn" onClick={() => { const el = document.getElementById('uinv-video'); if (el) el.scrollIntoView({ block: 'start' }); }}>{T('videoAlertGo')}</button>
+      {steps && (
+        <div id="uinv-steps-top" className="uinv-steps-top">
+          <StepNav lang={lang} steps={stepsAll} current={curStep} onGo={goStep}
+            hint={stepInfoOf(curStep).hint} onHint={stepInfoOf(curStep).help ? () => openHelp(stepInfoOf(curStep).help) : undefined} />
+        </div>
+      )}
+      {steps && proposeForm}
+      {steps && damageForm}
+      {!steps && items.length > 0 && (
+        <div className="uinv-action uinv-layout-switch">
+          <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => { setStepKey(null); setLayout('steps'); }}>{T('layoutSteps')}</button>
         </div>
       )}
 
-      <CleanerTasks lang={lang} tasks={tasks} damageNews={damageNews} items={items} busy={busy} onToggle={toggleTask} onHelp={openHelp} />
+      {!steps && items.length > 0 && <PendingSummary lang={lang} rows={pendingRows} onFinish={goToFinish} onHelp={openHelp} />}
+
+      {!steps && videoRequired && !videoDone && (
+        <div className="uinv-box uinv-video-alert" role="note">
+          <h2>{T('videoAlertTitle')}</h2>
+          <p className="uinv-help" style={{ marginTop: 0 }}>{T('videoAlertBody')}</p>
+          <button type="button" className="uinv-btn" onClick={() => reveal('uinv-video', 'start')}>{T('videoAlertGo')}</button>
+        </div>
+      )}
+
+      {(!steps || curStep === 'notes' || (!tasks.length && curStep === stepsAll[0].key)) && (
+        <CleanerTasks lang={lang} tasks={tasks} damageNews={damageNews} items={items} busy={busy} onToggle={toggleTask} onHelp={steps ? undefined : openHelp} compact={steps} />
+      )}
 
       {items.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('empty')}</p>}
-      {items.length > 0 && (
+      {steps && curStep === 'areas' && (
+        <div className="uinv-step-areas" id="uinv-step-areas">
+          {renderList(stepItems, true)}
+          {areaMode === 'all' && listGroups.length > 0 && areaChecklistCompact}
+        </div>
+      )}
+      {items.length > 0 && show('inventory') && (
         <>
           <FilterBar lang={lang} search={search} onSearch={setSearch} required={requiredItems.length} view={showing} onView={setView}
             pending={pendingTotal} onPending={goToPending} />
@@ -817,97 +999,37 @@ export default function SharedInventoryView({ token }) {
           )}
           {visible.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('noMatches')}</p>}
           {/* A search opens every area that has a match, whatever was folded. */}
-          <ItemList items={visible} lang={lang} folding={folding} forceOpen={!!needle} busy={busy} expectedLabel={T('expected')}
-            valueOf={typed} diffOf={diffOf} isDirty={isDirty} onChange={setTyped} moreLabel={T('addNote')} photosFor={photosFor} proofFor={proofFor}
-            ackFor={ackFor}
-            badgeFor={it => (openDamageOf(it)
-              ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
-            areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
-              : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
-            allItems={items}
-            areaFooter={needle ? undefined : (g => {
-              const full = groupByKey.get(g.key) || g;
-              if (isExempt(full)) return null;
-              if (areaConfirmed(g.key)) {
-                const who = (full.items.find(it => it.checkedBy) || {}).checkedBy || '';
-                return (
-                  <div className="uinv-area-foot uinv-ack uinv-ack-ok">
-                    <span>{T('areaDone', { who })}{problemOf(g.key) ? <span className="uinv-area-problem-note">{T('areaProblemShow', { note: problemOf(g.key) })}</span> : null}</span>
-                    <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={() => undoArea(full)}>{T('taskUndo')}</button>
-                  </div>
-                );
-              }
-              // The owner wants all areas confirmed at once: no button here.
-              if (areaMode === 'all') {
-                return (
-                  <div className="uinv-area-foot">
-                    <span className="uinv-meta uinv-area-how">{T('areaAllFoot')}</span>
-                    <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => { const el = document.getElementById('uinv-area-check'); if (el) el.scrollIntoView({ block: 'start' }); }}>{T('areaAllGo')}</button>
-                  </div>
-                );
-              }
-              const issue = areaHasIssue(full);
-              // In the ★ view: a switch to see everything that should be in
-              // the area before saying it is all good (off by default).
-              const canShowAll = showing === 'required' && full.items.some(it => !it.countRequired);
-              const showAll = shownAreas.has(g.key);
-              return (
-                <div className="uinv-area-foot">
-                  <span className="uinv-meta uinv-area-how">{T(issue ? 'areaFootIssue' : 'areaFootHow')}</span>
-                  {canShowAll && (
-                    <button type="button" role="switch" aria-checked={showAll} className={`uinv-btn uinv-btn-sm uinv-area-showall${showAll ? ' uinv-on' : ''}`}
-                      onClick={() => toggleShownArea(g.key)}>{T(showAll ? 'areaShowAllOn' : 'areaShowAllOff', { n: full.items.length })}</button>
-                  )}
-                  <button type="button" className={`uinv-btn ${issue ? 'uinv-btn-warn' : 'uinv-btn-ok'}`} disabled={busy} title={T('areaAllGoodAria', { area: g.label })}
-                    onClick={() => allGood(g)}>{T(issue ? 'areaIssueBtn' : 'areaAllGood')}</button>
-                  <AreaProblem lang={lang} busy={busy} areaLabel={g.label} onSave={n => problemArea(full, n)} />
-                </div>
-              );
-            })}
-            headActionFor={it => (
-              <button type="button" className="uinv-btn uinv-btn-sm uinv-btn-danger uinv-dmg-quick" disabled={busy}
-                aria-label={T('damageQuickAria', { name: primaryText(lang, it.nameEn, it.nameEs) })} onClick={() => openDamage(it)}>{T('damageQuick')}</button>
-            )} />
+          {renderList(visible, false)}
           </>}
         </>
       )}
 
-      {proposing
-        ? <ProposeItemForm onHelp={openHelp} lang={lang} areas={groupByArea(items, lang).filter(g => g.areaEn || g.areaEs)} busy={busy} onSend={propose} onCancel={() => setProposing(false)} />
-        : <div className="uinv-action"><button type="button" className="uinv-btn uinv-propose-open" disabled={busy} onClick={() => setProposing(true)}>{T('proposeBtn')}</button></div>}
+      {!steps && <>
+      {proposeForm || <div className="uinv-action"><button type="button" className="uinv-btn uinv-propose-open" disabled={busy} onClick={() => setProposing(true)}>{T('proposeBtn')}</button></div>}
       <PendingProposals lang={lang} proposals={proposals} />
 
-      {damaging
-        ? <DamageForm onHelp={openHelp} key={damaging.seq} lang={lang} areas={groupByArea(items, lang)} preset={damaging.preset} presetDescription={damaging.description} openDamages={[...openDamages, ...damages.filter(d => !openDamages.some(o => o.id === d.id))]} busy={busy} onSend={reportDamage} onCancel={() => setDamaging(null)}
-            loadFirst={photoStore.loadFirst}
-            suggest={suggestEnabled ? (photo, description) => api.post(`${base}/damages/suggest`, { name: name.trim(), photo: photo || undefined, description }) : undefined} />
-        : <div className="uinv-action"><button type="button" className="uinv-btn uinv-btn-danger uinv-propose-open" disabled={busy} onClick={() => openDamage(null)}>{T('damageBtn')}</button></div>}
+      {damageForm || <div className="uinv-action"><button type="button" className="uinv-btn uinv-btn-danger uinv-propose-open" disabled={busy} onClick={() => openDamage(null)}>{T('damageBtn')}</button></div>}
       <DamageList lang={lang} title={T('damagesVisit', { n: damages.length })} damages={damages} />
+      </>}
 
-      {functionChecks.length > 0 && (
-        <FunctionCheckList onHelp={openHelp} lang={lang} checks={functionChecks} answers={functionAnswers} items={items} busy={busy} loadFirst={photoStore.loadFirst}
+      {functionChecks.length > 0 && show('fn') && (
+        <FunctionCheckList onHelp={steps ? undefined : openHelp} compact={steps} lang={lang} checks={functionChecks} answers={functionAnswers} items={items} busy={busy} loadFirst={photoStore.loadFirst}
           photos={fnPhotos} proofCounts={functionProofCounts} visitKey={lastCheck ? lastCheck.id : ''}
           onProofCount={(id, n) => setState(prev => ({ ...prev, functionProofCounts: { ...prev.functionProofCounts, [id]: n } }))}
           onError={e => setMsg({ err: true, text: e?.message || String(e) })}
-          onAnswer={answerFunction}
+          onAnswer={answerFunction} onAllOk={allFunctionsOk}
           onBroken={(check, item) => openDamage(item, T('fnFailDesc', { label: primaryText(lang, check.labelEn, check.labelEs) }))} />
       )}
 
       {/* The areas are confirmed last, once everything else is done, just
           before the video. */}
-      {items.length > 0 && (
-        <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={openHelp}
-          isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
-          onGo={revealArea} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
-          onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
-          onProblem={problemArea} problemOf={problemOf} />
-      )}
+      {!steps && items.length > 0 && areaChecklist}
 
-      {videoRequired && (
+      {videoRequired && show('video') && (
         <div className="uinv-box uinv-video uinv-has-tip" id="uinv-video">
-          <HelpTip lang={lang} topic="video" onHelp={openHelp} />
+          {!steps && <HelpTip lang={lang} topic="video" onHelp={openHelp} />}
           <h2>{T('videoTitle')}</h2>
-          <p className="uinv-help">{T('videoHelp', { n: MAX_VIDEO_SECONDS / 60 })}</p>
+          {!steps && <p className="uinv-help">{T('videoHelp', { n: MAX_VIDEO_SECONDS / 60 })}</p>}
           {videos.map(v => (
             <div key={v.id} className="uinv-video-done">
               <span>{T('videoUploaded', { dur: formatDuration(v.durationSeconds), mb: formatMb(v.sizeBytes) })}</span>
@@ -922,15 +1044,18 @@ export default function SharedInventoryView({ token }) {
         </div>
       )}
 
-      {items.length > 0 && (
-        <CountComplete onHelp={openHelp} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
-          missing={[
-            ...(unacked.length ? [{ key: 'acks', text: T('ackMissingShort', { n: unacked.length }), action: T('ackMissingGo'), onAction: () => goToItem(unacked[0]) }] : []),
-            ...(tasksLeft.length ? [{ key: 'tasks', text: T('tasksMissingShort', { n: tasksLeft.length }), action: T('tasksMissingGo'), onAction: () => { const el = document.getElementById('uinv-owner-notes'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-            ...(fnLeft.length ? [{ key: 'fn', text: T('fnMissingShort', { n: fnLeft.length }), action: T('fnMissingGo'), onAction: () => { const el = document.getElementById('uinv-functions'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-            ...(areasLeft.length ? [{ key: 'areas', text: T('areasMissingShort', { n: areasLeft.length }), action: T('areasMissingGo'), onAction: goToAreaCheck }] : []),
-            ...(!videoDone ? [{ key: 'video', text: T('videoMissingShort'), action: T('videoAlertGo'), onAction: () => { const el = document.getElementById('uinv-video'); if (el) el.scrollIntoView({ block: 'start' }); } }] : []),
-          ]}
+      {items.length > 0 && show('finish') && (
+        <CountComplete onHelp={steps ? undefined : openHelp} compact={steps} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
+          missing={pendingTotal ? {
+            text: T('finishMissingShort', { list: [
+              unacked.length ? T('missAcks', { n: unacked.length }) : '',
+              tasksLeft.length ? T('missNotes', { n: tasksLeft.length }) : '',
+              fnLeft.length ? T('missFn', { n: fnLeft.length }) : '',
+              areasLeft.length ? T('missAreas', { n: areasLeft.length }) : '',
+              !videoDone ? T('missVideo') : '',
+            ].filter(Boolean).join(' · ') }),
+            action: T('finishMissingGo'), onAction: goToPending,
+          } : null}
           canStart={() => pendingUpdates() !== null && haveAcks() && haveTasks() && haveFunctions() && haveAreas() && haveVideo()}
           damagePrompt={{
             covers: (requiredItems.length
@@ -942,8 +1067,13 @@ export default function SharedInventoryView({ token }) {
           }} />
       )}
 
+      {steps && curStep === 'finish' && <>
+        <PendingProposals lang={lang} proposals={proposals} />
+        <DamageList lang={lang} title={T('damagesVisit', { n: damages.length })} damages={damages} />
+      </>}
+
       {/* Looking back: every completed inventory and every change. */}
-      <div className="uinv-box uinv-history" id="uinv-history">
+      {show('history') && <div className="uinv-box uinv-history" id="uinv-history">
         <h2>{T('histTitle')}</h2>
         <p className="uinv-help" style={{ marginTop: 0 }}>{T('histHelpShared')}</p>
         {!histTab ? (
@@ -963,7 +1093,14 @@ export default function SharedInventoryView({ token }) {
             {histTab === 'changes' && <HistoryList history={history} lang={lang} />}
           </>
         )}
-      </div>
+      </div>}
+
+      {steps && (
+        <div className="uinv-step-end">
+          <StepFooter lang={lang} steps={stepsAll} current={curStep} onGo={goStep} />
+          <MoreMenu lang={lang} actions={moreActions} />
+        </div>
+      )}
 
       <Toast msg={msg} raised={dirtyItems.length > 0} lang={lang} onDismiss={() => setMsg(null)} />
 

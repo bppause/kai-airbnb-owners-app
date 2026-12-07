@@ -47,6 +47,11 @@ const EMPTY_FORM = { areaEn: '', areaEs: '', nameEn: '', nameEs: '', noteEn: '',
 
 // `initialTab` ('items' | 'reports' | 'history') and `openCheckId` (a
 // checkout report to open) come from the link in the owner's email.
+const OWNER_TAB_KEY = 'kai_inventory_owner_tab';
+const OWNER_TABS = ['today', 'items', 'people', 'settings', 'reports', 'history'];
+const readOwnerTab = () => { try { const t = localStorage.getItem(OWNER_TAB_KEY); return OWNER_TABS.includes(t) ? t : 'today'; } catch (_e) { return 'today'; } };
+const writeOwnerTab = (t) => { try { localStorage.setItem(OWNER_TAB_KEY, t); } catch (_e) { /* ignore */ } };
+
 export default function UnitInventoryModal({ listing, user, onClose, initialTab, openCheckId }) {
   const { lang } = useApp();
   const T = (k, v) => tr(lang, k, v);
@@ -75,7 +80,10 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   const [settings, setSettings] = useState(null);
   // Counts and notes as typed, keyed by item id, until saved.
   const [draft, setDraft] = useState({});
-  const [tab, setTab] = useState(initialTab || 'items');
+  // Hoy (what needs you), Inventario, Personal, Ajustes, the reports and
+  // the history; the last one used is remembered on this device.
+  const [tab, setTabState] = useState(() => initialTab || readOwnerTab());
+  const setTab = (t) => { setTabState(t); writeOwnerTab(t); };
   const [form, setForm] = useState(null);
   // Whether the server can translate between the two languages.
   const [canTranslate, setCanTranslate] = useState(false);
@@ -602,7 +610,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   // From the "Pendientes" box to where each thing is dealt with.
   const jumpTo = (key) => {
     if (key === 'fnFailed' || key === 'batteries') { setTab('reports'); return; }
-    if (key === 'missing') setOnlyChanged(true);
+    if (key === 'missing') { setOnlyChanged(true); setTab('items'); }
+    if (key === 'staff') setTab('people');
     const id = { proposals: 'uinv-proposals', damages: 'uinv-open-damages', tasksDone: 'uinv-tasks', missing: 'uinv-list-top', staff: 'uinv-people' }[key];
     setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
   };
@@ -618,6 +627,19 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     try { await navigator.share({ title: tr('es-CO', 'title'), text: tr('es-CO', 'linkShareText', { apt: listing.apt || '' }), url: linkUrl }); }
     catch (_e) { /* the person closed the share sheet */ }
   };
+
+  // "Pendientes", on Hoy; its total is on the tab.
+  const inboxRows = items === null ? [] : [
+    { key: 'proposals', icon: '＋', label: T('inboxProposals'), n: proposals.length },
+    { key: 'damages', icon: '⚠️', label: T('inboxDamages'), n: openDamages.length },
+    { key: 'fnFailed', icon: '🔌', label: T('inboxFnFailed'), n: lastCheck && lastCheck.functionsFailed ? lastCheck.functionsFailed : 0 },
+    { key: 'batteries', icon: '🔋', label: T('inboxBatteries'), n: ((lastCheck && lastCheck.functionResults) || []).filter(f => f.batteries).length },
+    { key: 'tasksDone', icon: '📝', label: T('inboxTasksDone'), n: (tasks || []).filter(t => t.status === 'done').length },
+    { key: 'missing', icon: '▼', label: T('inboxMissing'), n: list.filter(it => it.currentCount < it.baselineCount).length },
+    { key: 'staff', icon: '📲', label: T('inboxStaff'), n: (people || []).filter(notRegistered).length },
+  ];
+  const inboxTotal = inboxRows.reduce((n, r) => n + r.n, 0);
+  const staffPending = (people || []).filter(notRegistered).length;
 
   const fieldOrder = editFields(lang);
   const areaOptions = (field) => Array.from(new Set(list.map(it => it[field]).filter(Boolean)));
@@ -642,34 +664,39 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
           <h1>📦 {T('title')} · {aptDisplay(listing.apt, lang)}</h1>
           <button type="button" className="uinv-x" onClick={close} aria-label={T('close')}>✕</button>
         </div>
-        <div className="uinv-tabs">
-          <button type="button" className={`uinv-tab${tab === 'items' ? ' uinv-tab-on' : ''}`} onClick={() => setTab('items')}>{T('tabItems')}</button>
-          <button type="button" className={`uinv-tab${tab === 'reports' ? ' uinv-tab-on' : ''}`} onClick={() => setTab('reports')}>{T('tabReports')}</button>
-          <button type="button" className={`uinv-tab${tab === 'history' ? ' uinv-tab-on' : ''}`} onClick={() => setTab('history')}>{T('tabHistory')}</button>
+        <div className="uinv-tabs uinv-owner-tabs">
+          {[
+            ['today', T('tabToday'), inboxTotal],
+            ['items', T('tabItems')],
+            ['people', T('tabPeople'), staffPending],
+            ['settings', T('tabSettings')],
+            ['reports', T('tabReports')],
+            ['history', T('tabHistory')],
+          ].map(([key, label, n]) => (
+            <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} className={`uinv-tab${tab === key ? ' uinv-tab-on' : ''}`} onClick={() => setTab(key)}>
+              {label}{n ? <span className="uinv-tab-n">{n}</span> : null}
+            </button>
+          ))}
         </div>
 
         {tab === 'reports' && <CheckoutReports lang={lang} unitBase={unitBase} ownerUid={user.uid} unitName={aptDisplay(listing.apt, lang)} openFirst={openCheckId} onError={e => setMsg({ err: true, text: e?.message || String(e) })} />}
         {tab === 'history' && <HistoryList history={history} lang={lang} />}
 
-        {tab === 'items' && items === null && <p className="uinv-sub">{T('loading')}</p>}
-        {tab === 'items' && items !== null && (
+        {['today', 'items', 'people', 'settings'].includes(tab) && items === null && <p className="uinv-sub">{T('loading')}</p>}
+        {tab === 'today' && items !== null && (
           <>
-            <PendingInbox lang={lang} onJump={jumpTo} rows={[
-              { key: 'proposals', icon: '＋', label: T('inboxProposals'), n: proposals.length },
-              { key: 'damages', icon: '⚠️', label: T('inboxDamages'), n: openDamages.length },
-              { key: 'fnFailed', icon: '🔌', label: T('inboxFnFailed'), n: lastCheck && lastCheck.functionsFailed ? lastCheck.functionsFailed : 0 },
-              { key: 'batteries', icon: '🔋', label: T('inboxBatteries'), n: ((lastCheck && lastCheck.functionResults) || []).filter(f => f.batteries).length },
-              { key: 'tasksDone', icon: '📝', label: T('inboxTasksDone'), n: (tasks || []).filter(t => t.status === 'done').length },
-              { key: 'missing', icon: '▼', label: T('inboxMissing'), n: list.filter(it => it.currentCount < it.baselineCount).length },
-              { key: 'staff', icon: '📲', label: T('inboxStaff'), n: (people || []).filter(notRegistered).length },
-            ]} />
+            <PendingInbox lang={lang} onJump={jumpTo} rows={inboxRows} />
+            {list.length > 0 && <LastCheckLine lang={lang} lastCheck={lastCheck} />}
+            <LastOpenedLine lang={lang} link={link} people={people} lastCheck={lastCheck} />
             <div id="uinv-proposals"><PendingProposals lang={lang} proposals={proposals} owner actionsFor={proposalActions} /></div>
             <div id="uinv-open-damages">
               <DamageList lang={lang} title={T('damagesOpen', { n: openDamages.length })} damages={openDamages} loadPhotos={loadDamagePhotos}
                 actionsFor={d => <ResolveDamage lang={lang} damage={d} item={list.find(it => it.id === d.itemId) || null} busy={busy} onResolve={opts => resolveDamage(d, opts)} />} />
             </div>
             {tasks !== null && <OwnerTasks lang={lang} tasks={tasks} items={list} busy={busy} onAdd={addTask} onAction={taskAction} />}
-
+          </>
+        )}
+        {tab === 'people' && items !== null && (
             <div className="uinv-box">
               <div className="uinv-row" style={{ justifyContent: 'space-between' }}>
                 <h2>🔗 {T('linkTitle')}</h2>
@@ -716,17 +743,36 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
                     urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} onLookup={lookupPhone} />}
             </div>
-
+        )}
+        {tab === 'settings' && items !== null && (
+          <>
+            {areasExempt !== null && list.length > 0 && (
+              <AreaRules lang={lang} groups={groupByArea(list, lang)} busy={busy} onSet={setAreasConfirm} startOpen
+                mode={settings ? settings.areaMode : null} onMode={setAreaMode}
+                isRequired={g => !areasExempt.some(x => (x.areaEn || '') === (g.areaEn || '') && (x.areaEs || '') === (g.areaEs || ''))} />
+            )}
+            <div className="uinv-box uinv-settings-fn">
+              <h2>{T('fnTitle')}</h2>
+              <p className="uinv-help">{T('settingsFnHelp', { n: (fnChecks || []).length })}</p>
+              <button type="button" className="uinv-btn" aria-pressed={fnEditing} disabled={busy}
+                onClick={() => (fnChecks === null ? setMsg({ err: true, text: T('fnNeedsUpdate') }) : setFnEditing(v => !v))}>
+                {T('fnOpen', { n: (fnChecks || []).length })}
+              </button>
+            </div>
+            {fnEditing && fnChecks !== null && (
+              <FunctionCheckEditor lang={lang} checks={fnChecks} items={list} busy={busy} canTranslate={canTranslate} translate={translateText}
+                onSave={saveFunctions} onClose={() => setFnEditing(false)} photos={fnPhotoStore} onError={e => setMsg({ err: true, text: e?.message || String(e) })} />
+            )}
+          </>
+        )}
+        {tab === 'items' && items !== null && (
+          <>
             <div className="uinv-row" style={{ marginBottom: 10 }}>
               <button type="button" className="uinv-btn uinv-btn-p" disabled={busy} onClick={() => openForm({ ...EMPTY_FORM })}>{T('addItem')}</button>
               <button type="button" className="uinv-btn" disabled={busy} onClick={() => fileRef.current && fileRef.current.click()}>{T('importCsv')}</button>
               {areaGroups.length > 0 && (
                 <button type="button" className="uinv-btn" aria-pressed={organizing} disabled={busy} onClick={() => setOrganizing(v => !v)}>{T('orgOpen')}</button>
               )}
-              <button type="button" className="uinv-btn" aria-pressed={fnEditing} disabled={busy}
-                onClick={() => (fnChecks === null ? setMsg({ err: true, text: T('fnNeedsUpdate') }) : setFnEditing(v => !v))}>
-                {T('fnOpen', { n: (fnChecks || []).length })}
-              </button>
               <input ref={fileRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={onCsvChosen} />
               {drifted.length > 0 && (
                 <button type="button" className="uinv-btn uinv-btn-warn" disabled={busy} title={T('rebaselineHint')} onClick={() => rebaseline(null)}>
@@ -734,11 +780,6 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 </button>
               )}
             </div>
-
-            {fnEditing && fnChecks !== null && (
-              <FunctionCheckEditor lang={lang} checks={fnChecks} items={list} busy={busy} canTranslate={canTranslate} translate={translateText}
-                onSave={saveFunctions} onClose={() => setFnEditing(false)} photos={fnPhotoStore} onError={e => setMsg({ err: true, text: e?.message || String(e) })} />
-            )}
 
             {organizing && (
               <AreaOrganizer lang={lang} items={list} busy={busy} canTranslate={canTranslate} translate={translateText} knownArea={knownAreaName}
@@ -840,12 +881,6 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 <FilterBar lang={lang} search={search} onSearch={setSearch} required={requiredCount} view={showing} onView={setView} />
                 <DiffSummary lang={lang} total={list.length} tally={tally} onlyChanged={onlyChanged} onToggle={() => setOnlyChanged(v => !v)} />
                 <LastCheckLine lang={lang} lastCheck={lastCheck} />
-                <LastOpenedLine lang={lang} link={link} people={people} lastCheck={lastCheck} />
-                {areasExempt !== null && (
-                  <AreaRules lang={lang} groups={groupByArea(list, lang)} busy={busy} onSet={setAreasConfirm}
-                    mode={settings ? settings.areaMode : null} onMode={setAreaMode}
-                    isRequired={g => !areasExempt.some(x => (x.areaEn || '') === (g.areaEn || '') && (x.areaEs || '') === (g.areaEs || ''))} />
-                )}
                 {requiredCount > 0
                   ? <ViewSwitch lang={lang} view={showing} onChange={setView} required={requiredCount} total={list.length} hint={T('reqHintOwner')} />
                   : <p className="uinv-help" style={{ marginTop: 10 }}>{T('reqHintOwner')}</p>}
@@ -865,16 +900,17 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               </>
             )}
 
-            {dirtyItems.length > 0 && (
-              <div className="uinv-bar">
-                <button type="button" className="uinv-btn" disabled={busy} onClick={() => setDraft({})}>{T('cancel')}</button>
-                <button type="button" className="uinv-btn uinv-btn-p" disabled={busy} onClick={saveCounts}>{busy ? T('saving') : T('saveCounts', { n: dirtyItems.length })}</button>
-              </div>
-            )}
           </>
         )}
 
-        <Toast msg={msg} raised={tab === 'items' && dirtyItems.length > 0} lang={lang} onDismiss={() => setMsg(null)} />
+        {dirtyItems.length > 0 && (
+          <div className="uinv-bar">
+            <button type="button" className="uinv-btn" disabled={busy} onClick={() => setDraft({})}>{T('cancel')}</button>
+            <button type="button" className="uinv-btn uinv-btn-p" disabled={busy} onClick={saveCounts}>{busy ? T('saving') : T('saveCounts', { n: dirtyItems.length })}</button>
+          </div>
+        )}
+
+        <Toast msg={msg} raised={dirtyItems.length > 0} lang={lang} onDismiss={() => setMsg(null)} />
       </div>
     </div>
   );

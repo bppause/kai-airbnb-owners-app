@@ -315,6 +315,47 @@ unnoticed.
   Completing clears the confirmations, so each visit starts afresh; the
   owner's own count asks for none, nor does a database without the
   columns.
+- **Fewer taps.** A ★ item in an area to confirm needs no tap of its
+  own: the area's "✓ Todo bien" / "✗ Hay un problema" confirms all its
+  items, ★ included, and the server asks for the area
+  (`areasUnchecked`), not the item. Only ★ items in areas the owner let
+  off keep "✓ Completo y sin daño" (`itemsUnchecked`). The working checks
+  have "✓ Probé todo y funciona (n)" (`POST /shared/:token/functions`),
+  answering every check not yet answered as working; answers already
+  given stay, and the person then taps "✗ No funciona" on what fails.
+  What's left is listed in one place, "📋 Lo que te falta": the task
+  card keeps only the steps, and the finish box says it in one line
+  ("📋 Te falta: 3 ★ · 2 prueba(s) · 5 área(s) · el video") with
+  "📋 Ver lo que falta".
+- **Step by step.** The cleaning service's page shows one step at a
+  time (`components/Steps.jsx`): "Paso 2 de 5 · 🔌 Pruebas" and a chip
+  per step with how many are left (✓ when done; none on the last), then
+  "← Atrás" / "Siguiente: …" at the end. The steps follow the visit and
+  only those that apply appear: 📝 the owner's notes, 🔌 the working
+  checks, 🧹 areas and items, 🎥 the video, ✅ finishing (the finish box,
+  this visit's damage reports and proposals). It opens on the first step
+  with something left; finishing a step doesn't move the page, and
+  "📋 Ver lo que falta" (finish box, search bar) goes to the first step
+  with something left. The areas step is one list: each area to confirm
+  shows its ★ items inside and "✓ Todo bien" / "✗ Hay un problema" at its
+  end (an area with no ★ items is its heading and the buttons, with
+  "☐ Ver todos los artículos (n)" to see the rest); areas let off appear
+  only for their ★ items. In the owner's general mode the areas carry no
+  buttons and the one "✓ Revisé todas las áreas" (with the comment) is
+  under the list. "⋯ Más opciones" at the end of each step has the whole
+  inventory (search, views, every item), report a damage, add an item,
+  the history (side pages with "← Volver a los pasos") and "📄 Ver todo en
+  una sola página", the earlier one-page layout (task card, "Lo que te
+  falta", everything at once), remembered on the phone
+  (`kai_inventory_layout`), with "👣 Volver al paso a paso" to go back.
+- **Few words, step by step.** Each step says what to do in one line
+  under the chips ("Responde cada nota: “✓ Hecho” o “✗ No se pudo”.")
+  with a "?" opening the guide at that part; the sections then drop their
+  own paragraphs and "?" (`compact`), the general mode's checklist drops
+  the area chips (the areas are listed just above), there is no welcome
+  box, and the greeting is one line ("👋 Hola, Luz"). On either layout a
+  name kept from an earlier visit shows as "👤 Marta · ✏️ Cambiar"
+  instead of the name box.
 - **Only what's required, by default.** The cleaning service's page
   opens on what's required: the two views read "★ Lo obligatorio (n)"
   and "📋 Todo el inventario (n)", with a line saying the whole
@@ -656,6 +697,7 @@ Mounted at `/api/m/unit-inventory`.
 | `POST /units/:listingId/areas/confirm` | owner | `{ areaEn, areaEs, required }` or `{ areas: [{ areaEn, areaEs }], required }`: whether that area must be confirmed at every visit → `{ areasExempt }` (503 without the table) |
 | `GET /units/:listingId/people/lookup?ownerUid=&phone=` | owner | What's known about a WhatsApp number being added: `{ valid, exists, name, registered, invitedAt, inThisUnit }` |
 | `POST /units/:listingId/settings` | owner | `{ areaMode: 'each' \| 'all' }`: areas confirmed by area (todo bien / hay un problema, with comments) or in general (one button, one comment) → `{ settings }`; 503 without the table |
+| `POST /shared/:token/functions` | link holder | `{ name }`: every working check not yet answered at this visit is answered "works" → `{ answers }` |
 | `POST /shared/:token/register` | link holder (a person added by WhatsApp) | `{ name, phone, email? }`: registers once → `{ hubToken, name, phone, email }`; 409 when already registered or the number is someone else's |
 | `POST /cleaner/:token/profile` | the registered cleaner | `{ name, phone, email? }`: changes their details (copied to each owner's list) → `{ cleaner }` |
 | `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
@@ -708,7 +750,22 @@ Mounted at `/api/m/unit-inventory`.
 ## UI
 
 - **Owner:** My Units → 📦 Inventory on a unit opens
-  `components/UnitInventoryModal.jsx`.
+  `components/UnitInventoryModal.jsx`, in tabs (the last one used is
+  remembered on the device, `kai_inventory_owner_tab`; the first time,
+  Hoy):
+  - **🏠 Hoy** (with how many things need you): "Pendientes", when the
+    last count was done and when the checklist was last opened,
+    proposals, open damage and the notes for the next visit.
+  - **📦 Inventario**: add/import/organize items, the search and the list,
+    the owner's own count.
+  - **👥 Personal** (with how many haven't registered): the share link and
+    each person's link and WhatsApp invite.
+  - **⚙️ Ajustes**: which areas are checked at each visit and how (open),
+    and the working checks with their editor.
+  - **Reportes de salida** and **Historial**, as before.
+  A "Pendientes" line goes to the tab that deals with it ("faltantes" →
+  Inventario showing only what changed, staff → Personal, failed checks →
+  Reportes). Unsaved counts keep their save bar on any tab.
 - **Cleaning service:** `views/SharedInventoryView.jsx`, rendered by
   `client/src/main.jsx` in place of the app when the URL carries
   `?inventory=`. Opens in Spanish whatever the phone's language or the

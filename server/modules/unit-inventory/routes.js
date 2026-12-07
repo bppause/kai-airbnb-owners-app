@@ -780,14 +780,8 @@ module.exports = function createUnitInventoryRouter(deps) {
       if (allRows && allRows.length && 'checked_at' in allRows[0]) {
         const since = ackSince(await loadLastCheck(listing.id));
         const confirmed = (r) => r.checked_at && r.checked_at >= since;
-        const unchecked = allRows.filter(r => r.count_required && !confirmed(r));
-        if (unchecked.length) {
-          return {
-            error: `Confirm every ★ item first (${unchecked.length} left): counted and checked for damage or missing.`,
-            status: 400, itemsUnchecked: unchecked.map(r => r.id),
-          };
-        }
-        // And every area the owner hasn't let off: all its items confirmed.
+        // Every area the owner hasn't let off: all its items confirmed
+        // ("✓ Todo bien" confirms them, ★ items included).
         const exemptions = await loadAreaExemptions(listing.id);
         const areas = new Map();
         for (const r of allRows) {
@@ -795,11 +789,21 @@ module.exports = function createUnitInventoryRouter(deps) {
           if (!areas.has(k)) areas.set(k, { areaEn: r.area_en || '', areaEs: r.area_es || '', rows: [] });
           areas.get(k).rows.push(r);
         }
-        const open = [...areas.values()].filter(a => !exempt(exemptions, { area_en: a.areaEn, area_es: a.areaEs }) && a.rows.some(r => !confirmed(r)));
+        const isExempt = (a) => exempt(exemptions, { area_en: a.areaEn, area_es: a.areaEs });
+        const open = [...areas.values()].filter(a => !isExempt(a) && a.rows.some(r => !confirmed(r)));
         if (open.length) {
           return {
             error: `Confirm every area first (${open.length} left): "✓ Todo bien en esta área" at the end of each.`,
             status: 400, areasUnchecked: open.map(a => ({ areaEn: a.areaEn, areaEs: a.areaEs })),
+          };
+        }
+        // ★ items in an area let off aren't covered by an area: each is
+        // confirmed on its own.
+        const unchecked = [...areas.values()].filter(isExempt).flatMap(a => a.rows).filter(r => r.count_required && !confirmed(r));
+        if (unchecked.length) {
+          return {
+            error: `Confirm every ★ item first (${unchecked.length} left): counted and checked for damage or missing.`,
+            status: 400, itemsUnchecked: unchecked.map(r => r.id),
           };
         }
       }
@@ -2919,6 +2923,33 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (!gone || !gone.length) return res.status(404).json({ error: 'Photo not found.' });
     const { data: left } = await itemVisitProofs(listing, fnKey(fc.id));
     res.json({ proofCount: (left || []).length });
+  });
+
+  // POST /shared/:token/functions — body: { name }. "✓ Probé todo y
+  // funciona": every working check not yet answered at this visit is
+  // answered "works" in one go (answers already given stay). The person
+  // then marks any that doesn't. → { answers: { [checkId]: answer } }.
+  router.post('/shared/:token/functions', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const listing = await unitForToken(res, req.params.token);
+    if (!listing) return;
+    const fs = (await loadFunctions(listing.id)) || [];
+    const answered = await visitFunctionAnswers(listing.id);
+    const now = new Date().toISOString();
+    const rows = fs.filter(f => !answered[f.id]).map(f => ({
+      id: 'uifr_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
+      function_check_id: f.id, status: 'ok', note: '', answered_by: cleanerName(req, listing), created_at: now,
+    }));
+    if (rows.length) {
+      const { error } = await supabase.from('unit_inventory_function_results').insert(rows);
+      if (error) return sendSupabaseError(res, error);
+    }
+    const answers = {};
+    for (const f of fs) {
+      const r = answered[f.id] || rows.find(x => x.function_check_id === f.id);
+      if (r) answers[f.id] = answerFromDb(r);
+    }
+    res.json({ answers });
   });
 
   // POST /shared/:token/functions/:checkId — body: { name, status: 'ok' |
