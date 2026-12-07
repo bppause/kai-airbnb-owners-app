@@ -841,6 +841,11 @@ Mounted at `/api/m/unit-inventory`.
   - **⚙️ Ajustes**: which areas are checked at each visit and how (open),
     and the working checks with their editor.
   - **Reportes de salida** and **Historial**, as before.
+  The open inventory stays in the address (`?unitInventory=<listingId>`,
+  kept by `App.jsx` while it is open and removed when it is closed), so a
+  reload keeps it open, on the tab last used, until it is closed. An
+  email link (`&tab=…&check=…`) opens it on that tab, which then becomes
+  the one remembered; the tab and report leave the address once opened.
   A "Pendientes" line goes to the tab that deals with it ("faltantes" →
   Inventario showing only what changed, staff → Personal, failed checks →
   Reportes). Unsaved counts keep their save bar on any tab.
