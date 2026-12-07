@@ -32,7 +32,7 @@ import { CleanerIntro, CleanerHelp, HelpTip } from "../components/CleanerHelp";
 import { FunctionCheckList, labelOf as fnLabelOf } from "../components/FunctionChecks";
 import { CleanerTasks, taskView } from "../components/OwnerService";
 import { PendingSummary } from "../components/PendingSummary";
-import { AreaChecklist, AreaProblem } from "../components/AreaChecklist";
+import { ApartmentCheck, AreaProblem } from "../components/AreaChecklist";
 import { StepNav, StepFooter, MoreMenu } from "../components/Steps";
 import CheckoutReports from "../components/Reports";
 import { HistoryList } from "../components/History";
@@ -482,10 +482,11 @@ export default function SharedInventoryView({ token }) {
     if (steps) { if (!it.countRequired) { setView('all'); setShowAllList(true); } setStepKey(it.countRequired ? 'areas' : 'inventory'); }
     setTimeout(() => { const el = document.getElementById(`uinv-item-${it.id}`); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
   };
-  const haveAcks = () => {
-    if (!unacked.length) return true;
-    setMsg({ err: true, text: T('ackMissing', { n: unacked.length }) });
-    goToItem(unacked[0]);
+  // "🏠 ¿Todo bien en el apartamento?" not answered yet: says so and goes there.
+  const haveApt = () => {
+    if (!unacked.length && !areasLeft.length) return true;
+    setMsg({ err: true, text: T('aptMissing') });
+    goToAreaCheck();
     return false;
   };
   const ackFor = (it) => {
@@ -501,13 +502,9 @@ export default function SharedInventoryView({ token }) {
         </div>
       );
     }
-    const allThere = diffOf(it) === 0 && !openDamageOf(it);
-    return (
-      <div className="uinv-ack">
-        <button type="button" className={`uinv-btn uinv-ack-btn${allThere ? ' uinv-btn-ok' : ' uinv-btn-warn'}`} disabled={busy}
-          onClick={() => confirmItems([{ it, count: typed(it).count }])}>{T(allThere ? 'ackBtnOk' : 'ackBtnIssue')}</button>
-      </div>
-    );
+    // Not confirmed yet: no button of its own — "✓ Todo está bien"
+    // confirms it (everything is fine unless reported).
+    return null;
   };
   // The owner's notes still to answer; true when there are none (otherwise
   // says so and goes to them).
@@ -568,12 +565,6 @@ export default function SharedInventoryView({ token }) {
   const isReviewed = (key) => areaConfirmed(key);
   const nextArea = listGroups.find(g => !areaConfirmed(g.key));
   const areasLeft = listGroups.filter(g => !areaConfirmed(g.key));
-  const haveAreas = () => {
-    if (!areasLeft.length) return true;
-    setMsg({ err: true, text: T('areasMissing', { n: areasLeft.length }) });
-    goToAreaCheck();
-    return false;
-  };
   // The list hidden by default when nothing is marked ★ (see showAllList).
   const listHidden = !requiredItems.length && !showAllList && !needle;
   // Going to an area that isn't in the list shown: the ★ view switches to
@@ -602,11 +593,6 @@ export default function SharedInventoryView({ token }) {
   // expected one, or an open damage report.
   const areaHasIssue = (g) => g.items.some(it => (isDirty(it) && diffOf(it) !== 0) || !!openDamageOf(it)
     || (isAcked(it) && !isDirty(it) && it.checkedStatus && it.checkedStatus !== 'ok'));
-  // "✓ Todo bien en esta área": everything there and undamaged — items
-  // not changed take their expected count; or, when something is off,
-  // "Área revisada": confirmed as typed. All the area's items (★ or not)
-  // are confirmed and saved at once; the area folds with ✓ and the next
-  // one to confirm opens.
   // What confirming an area sends: its items not yet confirmed this
   // visit (those keep their confirmation and count), each at the number
   // typed, or — nothing being off — at the expected count.
@@ -616,25 +602,29 @@ export default function SharedInventoryView({ token }) {
       it, count: isDirty(it) ? typed(it).count : (issue || it.currentCount === it.baselineCount ? undefined : String(it.baselineCount)),
     }));
   };
-  // `stay`: from the areas checklist, which stays where it is.
-  const allGood = async (shown, { stay = false } = {}) => {
+  // "✓ Todo está bien": every area still to confirm and every ★ item not
+  // yet confirmed, in one go — each at the number typed, or (nothing being
+  // off) as expected. What wasn't reported counts as fine.
+  const aptOpen = areasLeft.length + unacked.length;
+  const allGoodApartment = async () => {
     if (msg && msg.err) setMsg(null);
-    const g = groupByKey.get(shown.key) || shown;
-    const todo = areaTodo(g);
-    if (!todo.length) { folding.close(g.key); return; }
-    const ok = await confirmItems(todo);
-    if (!ok) return;
-    folding.close(g.key);
-    if (stay) return;
-    const next = listGroups.find(x => x.key !== g.key && !areaConfirmed(x.key));
-    if (next) goToArea(next.key);
-  };
-  // The owner's "all at once": every area still to confirm, in one go.
-  const allGoodAll = async () => {
-    if (msg && msg.err) setMsg(null);
-    const todo = listGroups.filter(g => !areaConfirmed(g.key)).flatMap(areaTodo);
+    const todo = [...listGroups.filter(g => !areaConfirmed(g.key)).flatMap(areaTodo), ...unacked.flatMap(it => areaTodo({ items: [it] }))];
     if (todo.length) await confirmItems(todo);
   };
+  const undoApartment = async () => {
+    const all = [...listGroups.flatMap(g => g.items), ...items.filter(it => it.countRequired && !inRequiredArea(it))];
+    const ok = await confirmItems(all.map(it => ({ it })), true);
+    if (ok) setAreaNotes({});
+    return ok;
+  };
+  const aptWho = ((listGroups.flatMap(g => g.items).concat(items.filter(it => it.countRequired))).find(it => isAcked(it) && it.checkedBy) || {}).checkedBy || '';
+  // Items off: a different number typed, or confirmed this visit with one.
+  const itemsOff = items.filter(it => (isDirty(it) ? diffOf(it) !== 0 : isAcked(it) && it.currentCount !== it.baselineCount)).length;
+  const aptIssues = [
+    ...Object.entries(areaNotes).filter(([, v]) => v && v.status === 'issue').map(([k, v]) => ({ key: 'a' + k, text: T('aptIssueArea', { area: (groupByKey.get(k) || {}).label || primaryText(lang, v.areaEn, v.areaEs), note: v.note }) })),
+    ...(itemsOff ? [{ key: 'items', text: T('aptIssueItems', { n: itemsOff }) }] : []),
+    ...(damages.length ? [{ key: 'dmg', text: T('aptIssueDamages', { n: damages.length }) }] : []),
+  ];
   // "✗ Hay un problema": the area is checked, with what's wrong.
   const problemArea = async (g, note) => {
     const full = groupByKey.get(g.key) || g;
@@ -651,24 +641,17 @@ export default function SharedInventoryView({ token }) {
     if (ok) setAreaNotes(prev => { const next = { ...prev }; delete next[g.key]; return next; });
     return ok;
   };
-  const undoAllAreas = () => confirmItems(listGroups.flatMap(g => g.items).map(it => ({ it })), true);
-  const areaWho = (key) => { const g = groupByKey.get(key); return g ? ((g.items.find(it => it.checkedBy) || {}).checkedBy || '') : ''; };
 
   // "📋 Lo que te falta": everything still open, by name, each a way to
   // get to it (a search is cleared first so the target is on the list).
   const jumpTo = (id, block = 'center') => { setSearch(''); reveal(id, block); };
   const pendingRows = [
-    { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
-      chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
     { key: 'notes', title: T('pendingNotes', { n: tasksLeft.length }), how: T('pendingNotesHow'),
       chips: tasksLeft.map(t => ({ key: t.id, label: `📝 ${taskView(lang, t).text}`, onClick: () => jumpTo(`uinv-note-${t.id}`) })) },
     { key: 'fn', title: T('pendingFn', { n: fnLeft.length }), how: T('pendingFnHow'),
       chips: fnLeft.map(c => ({ key: c.id, label: `🔌 ${fnLabelOf(lang, c)}`, onClick: () => jumpTo(`uinv-fn-${c.id}`) })) },
-    areaMode === 'all'
-      ? { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasAllHow'),
-        n: areasLeft.length, chips: areasLeft.length ? [{ key: 'all', label: T('pendingAreasAllChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] }
-      : { key: 'areas', title: T('pendingAreas', { n: areasLeft.length }), how: T('pendingAreasHow'),
-        chips: areasLeft.map(g => ({ key: g.key, label: g.label, onClick: () => revealArea(g.key) })) },
+    { key: 'apt', title: T('pendingApt'), how: T('pendingAptHow'),
+      n: aptOpen ? 1 : 0, chips: aptOpen ? [{ key: 'apt', label: T('pendingAptChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] },
     { key: 'video', title: T('pendingVideo'), how: T('pendingVideoHow'),
       chips: videoDone ? [] : [{ key: 'video', label: T('pendingVideoChip'), onClick: () => jumpTo('uinv-video', 'start') }] },
   ].filter(r => r.chips.length);
@@ -688,9 +671,9 @@ export default function SharedInventoryView({ token }) {
   const steps = layout === 'steps' && items.length > 0;
   const stepsAll = [
     tasks.length > 0 && { key: 'notes', icon: '📝', label: T('stepNotes'), left: tasksLeft.length, hint: T('stepLineNotes'), help: 'notes' },
-    functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length, hint: T('stepLineFn'), help: 'fn' },
-    (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🧹', label: T('stepAreas'), left: areasLeft.length + unacked.length,
-      hint: !listGroups.length ? T('stepLineStars') : T(areaMode === 'all' ? 'stepLineAreasAll' : 'stepLineAreas'), help: ['count', 'problem'] },
+    functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length ? 1 : 0, hint: T('stepLineFn'), help: 'fn' },
+    (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🏠', label: T('stepAreas'), left: aptOpen ? 1 : 0,
+      hint: T(areaMode === 'all' ? 'stepLineAreasAll' : 'stepLineAreas'), help: ['count', 'problem'] },
     videoRequired && { key: 'video', icon: '🎥', label: T('stepVideo'), left: videoDone ? 0 : 1, hint: T('stepLineVideo'), help: 'video' },
     { key: 'finish', icon: '✅', label: T('stepFinish'), left: 0, final: true, hint: T('stepLineFinish'), help: 'finish' },
   ].filter(Boolean);
@@ -736,7 +719,7 @@ export default function SharedInventoryView({ token }) {
             ? <span className="uinv-dmg-already" title={T('damageAlreadyAria')}>{T('damageAlready')}</span> : null)}
           areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
             : !isExempt(groupByKey.get(g.key) || g) ? <span className="uinv-area-pend">{T('areaPending')}</span> : null)}
-          allItems={items} keepAreas={inStep ? plainAreaKeys : undefined}
+          allItems={items} keepAreas={inStep || (showing === 'required' && !needle) ? plainAreaKeys : undefined}
           areaFooter={needle && !inStep ? undefined : (g => {
             const full = groupByKey.get(g.key) || g;
             if (isExempt(full)) return null;
@@ -749,31 +732,20 @@ export default function SharedInventoryView({ token }) {
                 </div>
               );
             }
-            // The owner wants all areas confirmed at once: no button here
-            // (step by step, that button is just under the list).
-            if (areaMode === 'all') {
-              if (inStep) return null;
-              return (
-                <div className="uinv-area-foot">
-                  <span className="uinv-meta uinv-area-how">{T('areaAllFoot')}</span>
-                  <button type="button" className="uinv-btn uinv-btn-sm" onClick={() => reveal('uinv-area-check', 'start')}>{T('areaAllGo')}</button>
-                </div>
-              );
-            }
-            const issue = areaHasIssue(full);
-            // In the ★ view: a switch to see everything that should be in
-            // the area before saying it is all good (off by default).
+            // General mode: problems go on the items or in the comment.
+            if (areaMode === 'all') return null;
+            // Everything is fine unless reported: here only "✗ Hay un
+            // problema", and in the ★ view a switch to see everything that
+            // should be in the area (off by default).
             const canShowAll = (inStep || showing === 'required') && full.items.some(it => !it.countRequired);
             const showAll = shownAreas.has(g.key);
             return (
               <div className="uinv-area-foot">
-                <span className="uinv-meta uinv-area-how">{T(issue ? 'areaFootIssue' : 'areaFootHow')}</span>
+                <span className="uinv-meta uinv-area-how">{T('areaFootReport')}</span>
                 {canShowAll && (
                   <button type="button" role="switch" aria-checked={showAll} className={`uinv-btn uinv-btn-sm uinv-area-showall${showAll ? ' uinv-on' : ''}`}
                     onClick={() => toggleShownArea(g.key)}>{T(showAll ? 'areaShowAllOn' : 'areaShowAllOff', { n: full.items.length })}</button>
                 )}
-                <button type="button" className={`uinv-btn ${issue ? 'uinv-btn-warn' : 'uinv-btn-ok'}`} disabled={busy} title={T('areaAllGoodAria', { area: g.label })}
-                  onClick={() => allGood(g)}>{T(issue ? 'areaIssueBtn' : 'areaAllGood')}</button>
                 <AreaProblem lang={lang} busy={busy} areaLabel={g.label} onSave={n => problemArea(full, n)} />
               </div>
             );
@@ -792,15 +764,10 @@ export default function SharedInventoryView({ token }) {
         loadFirst={photoStore.loadFirst}
         suggest={suggestEnabled ? (photo, description) => api.post(`${base}/damages/suggest`, { name: name.trim(), photo: photo || undefined, description }) : undefined} />
     : null;
-  const areaChecklistOf = (compact) => (
-    <AreaChecklist lang={lang} groups={listGroups} mode={areaMode} busy={busy} onHelp={compact ? undefined : openHelp} compact={compact}
-      isDone={areaConfirmed} whoOf={areaWho} hasIssue={g => areaHasIssue(groupByKey.get(g.key) || g)}
-      onGo={revealArea} onAllGood={g => allGood(g, { stay: true })} onUndo={undoArea}
-      onAllGoodAll={allGoodAll} onUndoAll={undoAllAreas} note={areasNote} onNote={setAreasNote}
-      onProblem={problemArea} problemOf={problemOf} />
+  const aptCheckOf = (compact) => (
+    <ApartmentCheck lang={lang} open={aptOpen} who={aptWho} issues={aptIssues} busy={busy} mode={areaMode} compact={compact}
+      onHelp={compact ? undefined : openHelp} onAllGood={allGoodApartment} onUndo={undoApartment} note={areasNote} onNote={setAreasNote} />
   );
-  const areaChecklist = areaChecklistOf(false);
-  const areaChecklistCompact = areaChecklistOf(true);
 
   return shell(
     <>
@@ -975,8 +942,9 @@ export default function SharedInventoryView({ token }) {
       {items.length === 0 && <p className="uinv-sub" style={{ marginTop: 12 }}>{T('empty')}</p>}
       {steps && curStep === 'areas' && (
         <div className="uinv-step-areas" id="uinv-step-areas">
+          {aptCheckOf(true)}
+          <p className="uinv-meta uinv-apt-list-title">{T('aptListTitle')}</p>
           {renderList(stepItems, true)}
-          {areaMode === 'all' && listGroups.length > 0 && areaChecklistCompact}
         </div>
       )}
       {items.length > 0 && show('inventory') && (
@@ -1023,7 +991,7 @@ export default function SharedInventoryView({ token }) {
 
       {/* The areas are confirmed last, once everything else is done, just
           before the video. */}
-      {!steps && items.length > 0 && areaChecklist}
+      {!steps && items.length > 0 && (listGroups.length > 0 || requiredItems.length > 0) && aptCheckOf(false)}
 
       {videoRequired && show('video') && (
         <div className="uinv-box uinv-video uinv-has-tip" id="uinv-video">
@@ -1048,15 +1016,14 @@ export default function SharedInventoryView({ token }) {
         <CountComplete onHelp={steps ? undefined : openHelp} compact={steps} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
           missing={pendingTotal ? {
             text: T('finishMissingShort', { list: [
-              unacked.length ? T('missAcks', { n: unacked.length }) : '',
+              aptOpen ? T('missApt') : '',
               tasksLeft.length ? T('missNotes', { n: tasksLeft.length }) : '',
               fnLeft.length ? T('missFn', { n: fnLeft.length }) : '',
-              areasLeft.length ? T('missAreas', { n: areasLeft.length }) : '',
               !videoDone ? T('missVideo') : '',
             ].filter(Boolean).join(' · ') }),
             action: T('finishMissingGo'), onAction: goToPending,
           } : null}
-          canStart={() => pendingUpdates() !== null && haveAcks() && haveTasks() && haveFunctions() && haveAreas() && haveVideo()}
+          canStart={() => pendingUpdates() !== null && haveTasks() && haveFunctions() && haveApt() && haveVideo()}
           damagePrompt={{
             covers: (requiredItems.length
               ? T('finishCoversReq', { n: requiredItems.length })

@@ -5,6 +5,11 @@
 // something there is off) and its name to go to it; the ones already
 // checked fold under "Ver revisadas", with who and "Deshacer".
 //
+// ApartmentCheck (cleaning service): "🏠 ¿Todo bien en el apartamento?"
+// — everything is fine unless reported, so one "✓ Todo está bien"
+// confirms every area and ★ item still open; what's missing or damaged
+// is reported on its area ("✗ Hay un problema") or item (⚠️, the count).
+//
 // AreaRules (owner): every area with a Sí/No switch for whether it must
 // be confirmed at each visit, plus "Todas: Sí / Todas: No".
 import React, { useState } from "react";
@@ -33,6 +38,37 @@ export function AreaProblem({ lang, busy, onSave, areaLabel = '' }) {
           onClick={async () => { if (await onSave(note.trim())) { setOpen(false); setNote(''); } }}>{T('areaProblemSave')}</button>
         <button type="button" className="uinv-btn" disabled={busy} onClick={() => { setOpen(false); setNote(''); }}>{T('cancel')}</button>
       </div>
+    </div>
+  );
+}
+
+// `open`: how many areas/★ items are still to confirm (0: done, by `who`);
+// `issues`: what was reported ([{ key, text }]); `mode` 'all': the general
+// comment (`note` / `onNote`) is here; `compact`: step by step, where the
+// step's line explains.
+export function ApartmentCheck({ lang, open, who = '', issues = [], busy, onAllGood, onUndo, onHelp, mode = 'each', note = '', onNote, compact = false }) {
+  const T = (k, v) => tr(lang, k, v);
+  const done = open === 0;
+  return (
+    <div className={`uinv-box uinv-area-check uinv-apt-check uinv-has-tip${done ? ' uinv-area-check-done' : ''}`} id="uinv-area-check">
+      <HelpTip lang={lang} topic={['count', 'problem']} onHelp={onHelp} />
+      <h2>{T('aptTitle')}</h2>
+      {!done && <p className="uinv-help">{compact ? T('aptHelpShort') : T(mode === 'all' ? 'aptHelpAll' : 'aptHelp')}</p>}
+      {done && <p className="uinv-apt-done">{T(issues.length ? 'aptDoneIssue' : 'aptDone', { who })}</p>}
+      {issues.length > 0 && (
+        <div className="uinv-apt-issues">
+          <strong>{T('aptReported')}</strong>
+          <ul>{issues.map(i => <li key={i.key}>{i.text}</li>)}</ul>
+        </div>
+      )}
+      {mode === 'all' && onNote && (
+        <label className="uinv-field uinv-area-note">{T('areaNoteLabel')}
+          <textarea className="uinv-textarea" rows={2} maxLength={1000} value={note} placeholder={T('areaNotePh')} onChange={e => onNote(e.target.value)} />
+        </label>
+      )}
+      {done
+        ? <button type="button" className="uinv-btn uinv-btn-sm" disabled={busy} onClick={onUndo}>{T('taskUndo')}</button>
+        : <button type="button" className="uinv-btn uinv-btn-ok uinv-apt-btn" disabled={busy} onClick={onAllGood}>{T(issues.length ? 'aptBtnIssue' : 'aptBtn')}</button>}
     </div>
   );
 }
