@@ -36,6 +36,7 @@ const STR = {
   note:             { es: 'Nota', en: 'Note' },
   notePlaceholder:  { es: 'Nota (faltante, dañado, repuesto…)', en: 'Note (missing, damaged, replaced…)' },
   lastCounted:      { es: 'Último conteo: {when} · {who}', en: 'Last counted: {when} · {who}' },
+  lastByLine:       { es: 'Último conteo: {n} — {who}, {when}', en: 'Last count: {n} — {who}, {when}' },
   neverCounted:     { es: 'Sin conteos todavía', en: 'Not counted yet' },
   diffMissing:      { es: '▼ Faltan {n}', en: '▼ {n} missing' },
   diffExtra:        { es: '▲ Sobran {n}', en: '▲ {n} extra' },

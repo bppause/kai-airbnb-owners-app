@@ -78,6 +78,8 @@ const guide = (lang, { required, videoRequired, proofEnabled, functions, notes }
           'Everything counts as fine unless you report it. If everything in the apartment is there and nothing is damaged, tap “🏠 ✓ Everything is fine” once. If something is missing or damaged: on the area, tap “✗ There’s a problem” and write what’s wrong; on an item, change the count or tap “⚠️ Damage”. If the owner chose “General”, write it in the comment on the apartment. To see everything that should be in an area, switch on “☐ See all items”.'),
         pick('Toca el nombre de un área (Cocina, Baño…) para abrirla o cerrarla. Usa el buscador para encontrar un artículo rápido.',
           'Tap an area’s name (Kitchen, Bathroom…) to open or close it. Use the search box to find an item quickly.'),
+        pick('Tu revisión es solo tuya: cada artículo muestra el último conteo (cuánto, quién y cuándo) y tú pones el tuyo. Lo que marques no lo ve otra persona del personal hasta que tocas “✓ Conteo completo”; entonces queda en el historial, que todos pueden ver.',
+          'Your check is yours alone: each item shows the last count (how many, who and when) and you enter your own. Nobody else on the staff sees what you mark until you tap “✓ Count complete”; then it goes into the history, which everyone can see.'),
         pick('“Esperado” es lo que debería haber. Usa − y + o escribe el número que encontraste.',
           '“Expected” is what should be there. Use − and + or type the number you found.'),
         pick('Si el número no coincide, el artículo se pinta: rojo ▼ si falta, azul ▲ si sobra.',
