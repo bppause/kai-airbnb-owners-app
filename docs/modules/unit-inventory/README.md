@@ -344,7 +344,14 @@ unnoticed.
   after the last to the apartment card; an area whose ★ items are all
   marked folds ("✗ Problema" folds it too, without moving: the damage
   report opens). After "✓ Funciona" or "🔋" the next test still to answer
-  comes into view, and after the last, "Siguiente".
+  comes into view. When the step on screen gets done (the last note
+  answered, the last test, "✓ Todo está bien", the video), the page moves
+  on by itself to the next step with something left, saying "✓ Pruebas:
+  listo. Siguiente: Revisar el apartamento." (going back to a step already
+  done doesn't move it). Under the step chips, "Falta en este paso (3):"
+  names what is still open in that step — the first three, then "+N más",
+  each a way to get to it — or "✓ Este paso está listo."; on Terminar,
+  "Falta antes de terminar (n):" lists what is open anywhere.
 - **Open the ★ areas, list the rest.** The apartment step (and the ★
   view on one page) lists the areas with ★ items first, under "★ Para
   contar (n)", then every other area of the apartment under "Otras áreas

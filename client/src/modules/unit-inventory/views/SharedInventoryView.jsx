@@ -136,6 +136,11 @@ export default function SharedInventoryView({ token }) {
   const [layout, setLayoutState] = useState(() => (readStored(LAYOUT_KEY) === 'page' ? 'page' : 'steps'));
   const setLayout = (v) => { setLayoutState(v); writeStored(LAYOUT_KEY, v); window.scrollTo(0, 0); };
   const [stepKey, setStepKey] = useState(null);
+  // When the step on screen gets done, the page moves on to the next one:
+  // each render leaves the check in `autoNext.current`; the effect runs it.
+  const autoNext = useRef(null);
+  const stepLeftBefore = useRef({});
+  useEffect(() => { if (autoNext.current) autoNext.current(); });
   // With nothing marked ★, the whole list is folded away until asked for:
   // only what's required shows by default.
   const [showAllList, setShowAllList] = useState(false);
@@ -436,7 +441,7 @@ export default function SharedInventoryView({ token }) {
       if (status === 'ok') {
         const nextCheck = functionChecks.find(c => c.id !== check.id && !functionAnswers[c.id]);
         setTimeout(() => {
-          const el = nextCheck ? document.getElementById(`uinv-fn-${nextCheck.id}`) : document.querySelector('.uinv-step-foot');
+          const el = nextCheck ? document.getElementById(`uinv-fn-${nextCheck.id}`) : null;
           if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }, 120);
       }
@@ -728,6 +733,25 @@ export default function SharedInventoryView({ token }) {
   const show = (key) => !steps || curStep === key;
   const scrollToId = (id, block) => setTimeout(() => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block }); }, 80);
   const goStep = (key) => { setStepKey(key || firstLeft); scrollToId('uinv-steps-top', 'start'); };
+  // What's still open in the step on screen (on Terminar: everything).
+  const STEP_ROWS = { notes: ['notes'], fn: ['fn'], areas: ['acks', 'apt'], video: ['video'] };
+  const stepRows = curStep === 'finish' ? pendingRows : pendingRows.filter(r => (STEP_ROWS[curStep] || []).includes(r.key));
+  const stepLeftN = stepRows.reduce((n, r) => n + (r.n !== undefined ? r.n : r.chips.length), 0);
+  autoNext.current = () => {
+    if (!steps || SIDE_PAGES.includes(curStep) || curStep === 'finish') return;
+    const info = stepsAll.find(x => x.key === curStep);
+    if (!info) return;
+    const before = stepLeftBefore.current[curStep];
+    stepLeftBefore.current[curStep] = info.left;
+    // Just done (it had something left a moment ago): on to the next step.
+    if (before > 0 && info.left === 0) {
+      const i = stepsAll.findIndex(x => x.key === curStep);
+      const next = stepsAll.slice(i + 1).find(x => x.left > 0) || stepsAll[stepsAll.length - 1];
+      if (!next || next.key === curStep) return;
+      setMsg({ text: T('stepDoneNext', { label: info.label, next: next.label }) });
+      setTimeout(() => goStep(next.key), 900);
+    }
+  };
   const stepOfId = (id) => (id === 'uinv-video' ? 'video'
     : id === 'uinv-owner-notes' || id.startsWith('uinv-note-') ? 'notes'
     : id === 'uinv-functions' || id.startsWith('uinv-fn-') ? 'fn'
@@ -984,6 +1008,19 @@ export default function SharedInventoryView({ token }) {
         <div id="uinv-steps-top" className="uinv-steps-top">
           <StepNav lang={lang} steps={stepsAll} current={curStep} onGo={goStep}
             hint={stepInfoOf(curStep).hint} onHint={stepInfoOf(curStep).help ? () => openHelp(stepInfoOf(curStep).help) : undefined} />
+          {!SIDE_PAGES.includes(curStep) && (stepLeftN > 0 ? (
+            <div className="uinv-step-left" role="status">
+              <strong>{T(curStep === 'finish' ? 'stepLeftFinish' : 'stepLeftTitle', { n: stepLeftN })}</strong>
+              <div className="uinv-step-left-chips">
+                {stepRows.flatMap(r => r.chips).slice(0, 3).map(c => (
+                  <button key={c.key} type="button" className="uinv-chip uinv-chip-pend uinv-step-left-chip" onClick={c.onClick}>{c.label}</button>
+                ))}
+                {stepRows.flatMap(r => r.chips).length > 3 && <span className="uinv-meta">{T("pendingMore", { n: stepRows.flatMap(r => r.chips).length - 3 })}</span>}
+              </div>
+            </div>
+          ) : curStep !== 'finish' && (
+            <p className="uinv-step-left uinv-step-left-done" role="status">{T('stepLeftNone')}</p>
+          ))}
         </div>
       )}
       {steps && proposeForm}
