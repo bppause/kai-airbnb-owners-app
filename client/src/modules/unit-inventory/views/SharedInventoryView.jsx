@@ -53,9 +53,6 @@ const AREAS_NOTE_KEY = 'kai_inventory_areas_note:';
 const AREA_NOTES_KEY = 'kai_inventory_area_notes:';
 // 'steps' (one step at a time, the default) or 'page' (everything at once).
 const LAYOUT_KEY = 'kai_inventory_layout';
-// The areas with ★ items opened at this visit, per link (for half a day).
-const SEEN_KEY = 'kai_inventory_seen:';
-const SEEN_TTL_MS = 12 * 60 * 60 * 1000;
 // Unsaved counts older than this are dropped rather than restored: the
 // unit has likely been counted again since.
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -146,22 +143,6 @@ export default function SharedInventoryView({ token }) {
   // The areas without ★ items, listed after those to count: one line
   // each, folded, opened only to report something.
   const otherFolding = useAreaFolding(true);
-  // The areas with ★ items opened at this visit (they must be, before
-  // "✓ Todo está bien"), kept on the phone for the visit.
-  const [seenAreas, setSeenState] = useState(() => {
-    try {
-      const v = JSON.parse(readStored(SEEN_KEY + token) || 'null');
-      return v && Date.now() - Date.parse(v.at) < SEEN_TTL_MS ? v.keys || [] : [];
-    } catch (_e) { return []; }
-  });
-  const markSeen = (keys) => setSeenState(prev => {
-    const add = keys.filter(k => !prev.includes(k));
-    if (!add.length) return prev;
-    const next = [...prev, ...add];
-    writeStored(SEEN_KEY + token, JSON.stringify({ at: new Date().toISOString(), keys: next }));
-    return next;
-  });
-  const clearSeen = () => { setSeenState([]); writeStored(SEEN_KEY + token, ''); };
   // The history section: closed (''), 'reports' or 'changes'; and the
   // changes once fetched.
   const [histTab, setHistTab] = useState('');
@@ -341,7 +322,7 @@ export default function SharedInventoryView({ token }) {
     const note = state.areaMode === 'all' ? areasNote.trim() : '';
     const perArea = state.areaMode === 'all' ? [] : Object.values(areaNotes).filter(a => a && a.note);
     const ok = await send('checks', { updates, ...(note ? { areasNote: note } : {}), ...(perArea.length ? { areaNotes: perArea } : {}) }, T('countDoneSaved'));
-    if (ok) { setAreasNote(''); setAreaNotes({}); clearSeen(); }
+    if (ok) { setAreasNote(''); setAreaNotes({}); }
     return ok;
   };
   // Sends a damage report (with its photos) to the owner. Unsaved counts
@@ -474,20 +455,19 @@ export default function SharedInventoryView({ token }) {
   // damage or missing — before the count can be finished. Confirming
   // saves the count (and note) as typed with it.
   const isAcked = (it) => !!it.checkedAt && (!ackSince || it.checkedAt >= ackSince);
-  // A ★ item in an area to confirm is covered by that area's "✓ Todo
-  // bien" (no tap of its own); only ★ items in areas the owner let off
-  // are confirmed one by one.
+  // Every ★ item is answered on its own: "✓ Está bien" or "✗ Problema".
   const inRequiredArea = (it) => !areasExempt.some(x => (x.areaEn || '') === (it.areaEn || '') && (x.areaEs || '') === (it.areaEs || ''));
-  const unacked = items.filter(it => it.countRequired && !inRequiredArea(it) && !isAcked(it));
+  const unacked = items.filter(it => it.countRequired && !isAcked(it));
+  const goToNextStar = () => { if (unacked.length) { setSearch(''); goToItem(unacked[0]); } };
   const confirmItems = async (list, undo = false) => {
     if (!haveName()) return false;
     const payload = [];
-    for (const { it, count } of list) {
+    for (const { it, count, status } of list) {
       if (undo) { payload.push({ itemId: it.id }); continue; }
       // No count given: confirmed as it stands (nothing changed on it).
       const n = count === undefined ? undefined : parseCountInput(count);
       if (count !== undefined && n == null) { setMsg({ err: true, text: T('countInvalid') }); return false; }
-      payload.push({ itemId: it.id, ...(n !== undefined ? { count: n } : {}), ...(noteChanged(it) ? { note: draft[it.id].note } : {}) });
+      payload.push({ itemId: it.id, ...(n !== undefined ? { count: n } : {}), ...(noteChanged(it) ? { note: draft[it.id].note } : {}), ...(status ? { status } : {}) });
     }
     setBusy(true); setMsg(null);
     try {
@@ -512,9 +492,9 @@ export default function SharedInventoryView({ token }) {
   // "🏠 ¿Todo bien en el apartamento?" not answered yet: says so and goes there.
   const haveApt = () => {
     if (!unacked.length && !areasLeft.length) return true;
-    if (unseenStar.length) {
-      setMsg({ err: true, text: T('aptOpenMissing', { n: unseenStar.length }) });
-      openNextStar();
+    if (unacked.length) {
+      setMsg({ err: true, text: T('aptOpenMissing', { n: unacked.length }) });
+      goToNextStar();
       return false;
     }
     setMsg({ err: true, text: T('aptMissing') });
@@ -522,7 +502,7 @@ export default function SharedInventoryView({ token }) {
     return false;
   };
   const ackFor = (it) => {
-    if (!it.countRequired || inRequiredArea(it)) return null;
+    if (!it.countRequired) return null;
     // Confirmed — unless the number or note was changed since: then the
     // button comes back to confirm the new one.
     if (isAcked(it) && !isDirty(it)) {
@@ -534,9 +514,18 @@ export default function SharedInventoryView({ token }) {
         </div>
       );
     }
-    // Not confirmed yet: no button of its own — "✓ Todo está bien"
-    // confirms it (everything is fine unless reported).
-    return null;
+    // Not answered yet: "✓ Está bien" (or, with a different number or an
+    // open damage report, "✓ Revisado (con faltante o daño)"), or "✗ Problema",
+    // which also opens the damage report for it.
+    const allThere = diffOf(it) === 0 && !openDamageOf(it);
+    return (
+      <div className="uinv-ack uinv-ack-two">
+        <button type="button" className={`uinv-btn uinv-ack-btn${allThere ? ' uinv-btn-ok' : ' uinv-btn-warn'}`} disabled={busy}
+          onClick={() => confirmItems([{ it, count: typed(it).count }])}>{T(allThere ? 'ackOk' : 'ackBtnIssue')}</button>
+        <button type="button" className="uinv-btn uinv-btn-danger uinv-ack-problem" disabled={busy}
+          onClick={async () => { if (await confirmItems([{ it, count: typed(it).count, status: 'issue' }])) openDamage(it); }}>{T('ackProblem')}</button>
+      </div>
+    );
   };
   // The owner's notes still to answer; true when there are none (otherwise
   // says so and goes to them).
@@ -633,18 +622,20 @@ export default function SharedInventoryView({ token }) {
   const aptOpen = areasLeft.length + unacked.length;
   const allGoodApartment = async () => {
     if (msg && msg.err) setMsg(null);
-    const todo = [...listGroups.filter(g => !areaConfirmed(g.key)).flatMap(areaTodo), ...unacked.flatMap(it => areaTodo({ items: [it] }))];
+    if (unacked.length) { goToNextStar(); return; }
+    const todo = listGroups.filter(g => !areaConfirmed(g.key)).flatMap(areaTodo);
     if (todo.length) await confirmItems(todo);
   };
   const undoApartment = async () => {
-    const all = [...listGroups.flatMap(g => g.items), ...items.filter(it => it.countRequired && !inRequiredArea(it))];
+    const all = listGroups.flatMap(g => g.items).filter(it => !it.countRequired);
     const ok = await confirmItems(all.map(it => ({ it })), true);
     if (ok) setAreaNotes({});
     return ok;
   };
   const aptWho = ((listGroups.flatMap(g => g.items).concat(items.filter(it => it.countRequired))).find(it => isAcked(it) && it.checkedBy) || {}).checkedBy || '';
-  // Items off: a different number typed, or confirmed this visit with one.
-  const itemsOff = items.filter(it => (isDirty(it) ? diffOf(it) !== 0 : isAcked(it) && it.currentCount !== it.baselineCount)).length;
+  // Items off: a different number typed, or confirmed this visit with one
+  // or marked "✗ Problema".
+  const itemsOff = items.filter(it => (isDirty(it) ? diffOf(it) !== 0 : isAcked(it) && (it.currentCount !== it.baselineCount || it.checkedStatus === 'issue'))).length;
   const aptIssues = [
     ...Object.entries(areaNotes).filter(([, v]) => v && v.status === 'issue').map(([k, v]) => ({ key: 'a' + k, text: T('aptIssueArea', { area: (groupByKey.get(k) || {}).label || primaryText(lang, v.areaEn, v.areaEs), note: v.note }) })),
     ...(itemsOff ? [{ key: 'items', text: T('aptIssueItems', { n: itemsOff }) }] : []),
@@ -675,8 +666,10 @@ export default function SharedInventoryView({ token }) {
       chips: tasksLeft.map(t => ({ key: t.id, label: `📝 ${taskView(lang, t).text}`, onClick: () => jumpTo(`uinv-note-${t.id}`) })) },
     { key: 'fn', title: T('pendingFn', { n: fnLeft.length }), how: T('pendingFnHow'),
       chips: fnLeft.map(c => ({ key: c.id, label: `🔌 ${fnLabelOf(lang, c)}`, onClick: () => jumpTo(`uinv-fn-${c.id}`) })) },
+    { key: 'acks', title: T('pendingAcks', { n: unacked.length }), how: T('pendingAcksHow'),
+      chips: unacked.map(it => ({ key: it.id, label: `★ ${primaryText(lang, it.nameEn, it.nameEs)}`, onClick: () => { setSearch(''); goToItem(it); } })) },
     { key: 'apt', title: T('pendingApt'), how: T('pendingAptHow'),
-      n: aptOpen ? 1 : 0, chips: aptOpen ? [{ key: 'apt', label: T('pendingAptChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] },
+      n: areasLeft.length ? 1 : 0, chips: areasLeft.length ? [{ key: 'apt', label: T('pendingAptChip'), onClick: () => jumpTo('uinv-area-check', 'start') }] : [] },
     { key: 'video', title: T('pendingVideo'), how: T('pendingVideoHow'),
       chips: videoDone ? [] : [{ key: 'video', label: T('pendingVideoChip'), onClick: () => jumpTo('uinv-video', 'start') }] },
   ].filter(r => r.chips.length);
@@ -696,8 +689,8 @@ export default function SharedInventoryView({ token }) {
   const steps = layout === 'steps' && items.length > 0;
   const stepsAll = [
     tasks.length > 0 && { key: 'notes', icon: '📝', label: T('stepNotes'), left: tasksLeft.length, hint: T('stepLineNotes'), help: 'notes' },
-    functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length ? 1 : 0, hint: T('stepLineFn'), help: 'fn' },
-    (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🏠', label: T('stepAreas'), left: aptOpen ? 1 : 0,
+    functionChecks.length > 0 && { key: 'fn', icon: '🔌', label: T('stepFn'), left: fnLeft.length, hint: T('stepLineFn'), help: 'fn' },
+    (listGroups.length > 0 || requiredItems.length > 0) && { key: 'areas', icon: '🏠', label: T('stepAreas'), left: unacked.length + (areasLeft.length ? 1 : 0),
       hint: T(areaMode === 'all' ? 'stepLineAreasAll' : requiredItems.length ? 'stepLineAreas' : 'stepLineAreasPlain'), help: ['count', 'problem'] },
     videoRequired && { key: 'video', icon: '🎥', label: T('stepVideo'), left: videoDone ? 0 : 1, hint: T('stepLineVideo'), help: 'video' },
     { key: 'finish', icon: '✅', label: T('stepFinish'), left: 0, final: true, hint: T('stepLineFinish'), help: 'finish' },
@@ -745,14 +738,6 @@ export default function SharedInventoryView({ token }) {
   // Split like that step by step, and on one page in the ★ view.
   const splitShown = steps || (showing === 'required' && !needle && !listHidden);
   const foldOf = (key) => (splitShown && !starKeys.has(key) ? otherFolding : folding);
-  // An area with ★ items counts as seen once opened while the list is on screen.
-  const listOnScreen = steps ? curStep === 'areas' : !listHidden;
-  if (listOnScreen) {
-    const openNow = starGroups.filter(g => !folding.isFolded(g.key)).map(g => g.key);
-    if (openNow.some(k => !seenAreas.includes(k))) markSeen(openNow);
-  }
-  const unseenStar = aptOpen ? starGroups.filter(g => !seenAreas.includes(g.key)) : [];
-  const openNextStar = () => { if (unseenStar.length) goToArea(unseenStar[0].key); };
   const renderList = (listItems, inStep, fold = folding) => (
         <ItemList items={listItems} lang={lang} folding={fold} listBar={fold === folding} forceOpen={!!needle && !inStep} busy={busy} expectedLabel={T('expected')}
           valueOf={typed} diffOf={diffOf} isDirty={isDirty} onChange={setTyped} moreLabel={T('addNote')} photosFor={photosFor} proofFor={proofFor}
@@ -767,8 +752,8 @@ export default function SharedInventoryView({ token }) {
           </>)}
           areaBadge={g => (isReviewed(g.key) ? <span className="uinv-area-done">{T('areaReviewed')}</span>
             : !starKeys.has(g.key) ? null
-              : seenAreas.includes(g.key) ? <span className="uinv-area-seen">{T('areaSeen')}</span>
-                : <span className="uinv-area-pend">{T('areaOpenIt')}</span>)}
+              : ((n) => (n ? <span className="uinv-area-pend">{T('areaStarLeft', { n })}</span>
+                : <span className="uinv-area-seen">{T('areaStarDone')}</span>))((groupByKey.get(g.key) || g).items.filter(it => it.countRequired && !isAcked(it)).length))}
           allItems={items}
           areaFooter={needle && !inStep ? undefined : (g => {
             const full = groupByKey.get(g.key) || g;
@@ -829,7 +814,7 @@ export default function SharedInventoryView({ token }) {
     : null;
   const aptCheckOf = (compact) => (
     <ApartmentCheck lang={lang} open={aptOpen} who={aptWho} issues={aptIssues} busy={busy} mode={areaMode} compact={compact}
-      toOpen={unseenStar.length} starTotal={starGroups.length} onOpenNext={openNextStar}
+      toOpen={unacked.length} starTotal={requiredItems.length} onOpenNext={goToNextStar}
       onHelp={compact ? undefined : openHelp} onAllGood={allGoodApartment} onUndo={undoApartment} note={areasNote} onNote={setAreasNote} />
   );
 
@@ -1048,7 +1033,7 @@ export default function SharedInventoryView({ token }) {
           photos={fnPhotos} proofCounts={functionProofCounts} visitKey={lastCheck ? lastCheck.id : ''}
           onProofCount={(id, n) => setState(prev => ({ ...prev, functionProofCounts: { ...prev.functionProofCounts, [id]: n } }))}
           onError={e => setMsg({ err: true, text: e?.message || String(e) })}
-          onAnswer={answerFunction} onAllOk={allFunctionsOk}
+          onAnswer={answerFunction}
           onBroken={(check, item) => openDamage(item, T('fnFailDesc', { label: primaryText(lang, check.labelEn, check.labelEs) }))} />
       )}
 
@@ -1079,7 +1064,8 @@ export default function SharedInventoryView({ token }) {
         <CountComplete onHelp={steps ? undefined : openHelp} compact={steps} lang={lang} unsaved={dirtyItems.length} busy={busy} onComplete={complete}
           missing={pendingTotal ? {
             text: T('finishMissingShort', { list: [
-              aptOpen ? T('missApt') : '',
+              unacked.length ? T('missAcks', { n: unacked.length }) : '',
+              areasLeft.length ? T('missApt') : '',
               tasksLeft.length ? T('missNotes', { n: tasksLeft.length }) : '',
               fnLeft.length ? T('missFn', { n: fnLeft.length }) : '',
               !videoDone ? T('missVideo') : '',
