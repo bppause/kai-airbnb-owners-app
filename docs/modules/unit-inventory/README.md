@@ -701,7 +701,7 @@ unnoticed.
 | Record the checkout video (required to finish) | — | yes |
 | See checkout reports and damage photos; mark damage resolved | yes | no |
 | Approve or reject a proposed item | yes | no |
-| Add, edit, delete, import items | yes | no |
+| Add, edit, delete, import and export items | yes | no |
 | Flag items to count at every checkout | yes | no |
 | Add or delete an item's photos | yes | no |
 | See an item's photos | yes | yes |
@@ -768,7 +768,8 @@ Mounted at `/api/m/unit-inventory`.
 | Route | Who | Does |
 | --- | --- | --- |
 | `GET /units/:listingId?ownerUid=` | owner | Items, the share link, the last complete count and pending proposals |
-| `POST /units/:listingId/items` | owner | Add one or many items (CSV import sends the whole file) |
+| `POST /units/:listingId/items` | owner | Add one or many items |
+| `POST /units/:listingId/import` | owner | CSV import: `{ items: [{ id?, areaEn, areaEs, nameEn, nameEs, noteEn, noteEs, count?, currentCount?, countRequired? }] }`. A row with one of the unit's item ids updates it (only what changed; fields left out are kept); any other row is a new item; items not sent are kept. All rows are checked before anything is written → `{ added, updated, unchanged }` |
 | `POST /units/:listingId/videos/:videoId/keep` | owner | `{ keep: true\|false }`: keep a completed count's video as evidence (never recycled) or release it |
 | `GET …/items/:itemId/photos?first=1` | owner / share link | Only the item's primary (first) photo, for its thumbnail |
 | `POST /units/:listingId/areas/rename` | owner | `{ fromEn, fromEs, toEn, toEs }`: every item in that area moves to the new name (merging with an area of that name) → `{ changed }` |
@@ -893,11 +894,34 @@ runs to a couple of hundred items. Both screens are built around that:
 
 On the owner's panel the dialog fills the screen below 640px.
 
-### CSV import
+### CSV export and import
 
-A long starting list can be imported instead of typed. Header row, in any
-order: `area_en, area_es, name_en, name_es, count, note_en, note_es`.
-Only one of the two name columns is required; a blank count means 1.
+On the **📦 Inventario** tab, **⬇️ Exportar CSV** downloads the whole
+inventory (`inventario-<apt>-YYYY-MM-DD.csv`, UTF-8 with a BOM so Excel
+shows accents) and **⬆️ Importar CSV** loads a file back. The export's
+columns are exactly what the import reads:
+
+`id, area_en, area_es, name_en, name_es, count, current_count, required, note_en, note_es`
+
+- `id` ties a row to an item of the apartment: loading the exported file
+  back **updates** those items instead of adding them again. A row
+  without an id — or with the id of another apartment's item, so one
+  apartment's file can start another's — is a **new** item.
+- `count` is the expected count (changing it rebaselines the item, a
+  `rebaseline` entry in History); `current_count` the count now (a
+  `count` entry, as the owner's); `required` = yes marks ★ (counted at
+  every checkout); a name or note change is an `edited` entry.
+- Columns may be in any order and any capitalisation, and may be left
+  out: a column not in the file keeps what each item has. For a new item
+  only a name (`name_en` or `name_es`) is needed; a blank count means 1.
+  A file made by hand without `id` (the old import format) still works:
+  every row is new.
+- Items not in the file are kept (removing is done in the list).
+- Before applying, the panel shows what will happen — *Se agregarán N ·
+  se actualizarán M · sin cambios K* — and lists bad rows (no name, a
+  count that is not a whole number, the same id twice); nothing is
+  applied while a row is wrong, and the server checks every row before
+  writing any.
 
 ## Known gaps
 
