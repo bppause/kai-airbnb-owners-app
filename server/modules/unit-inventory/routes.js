@@ -1863,6 +1863,128 @@ module.exports = function createUnitInventoryRouter(deps) {
     res.json({ items: rows.map(itemFromDb) });
   });
 
+  // POST /units/:listingId/import — body: { ownerUid, actorName, lang,
+  // items: [{ id?, areaEn, areaEs, nameEn, nameEs, noteEn, noteEs, count?,
+  // currentCount?, countRequired? }] }. A spreadsheet back in (as exported):
+  // a row whose `id` is one of the unit's items updates it — its
+  // description (an `edited` entry), ★ (countRequired, when given), the
+  // expected count (`count`: a `rebaseline` entry) and the current count
+  // (`currentCount`: a `count` entry, as the owner's own count) — and any
+  // other row (no id, or another unit's) is added as a new item (count:
+  // its expected and current count, 1 when blank). Items left out of the
+  // file are kept. → { added, updated, unchanged }.
+  router.post('/units/:listingId/import', async (req, res) => {
+    if (!requireSupabaseEnv(res)) return;
+    const { ownerUid, actorName, items } = req.body || {};
+    const listing = await requireOwnedUnit(res, req.params.listingId, ownerUid);
+    if (!listing) return;
+    if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'The file has no items.' });
+    if (items.length > MAX_BULK_ITEMS) return res.status(400).json({ error: `At most ${MAX_BULK_ITEMS} items at a time.` });
+    const { data: existingRows, error: lErr } = await loadItems(listing.id);
+    if (lErr) return sendSupabaseError(res, lErr);
+    const byId = new Map((existingRows || []).map(r => [r.id, r]));
+    // Whether the database has the ★ column (an older one may not).
+    const hasRequired = (existingRows || []).length ? existingRows.some(r => 'count_required' in r) : true;
+    const actor = text(actorName, MAX_ACTOR) || listing.owner || 'Owner';
+    const now = new Date().toISOString();
+    // Check every row first: nothing is written if one is wrong.
+    const plans = [];
+    const seen = new Set();
+    for (let i = 0; i < items.length; i++) {
+      const raw = items[i] || {};
+      const id = String(raw.id || '').trim();
+      const item = id && byId.get(id);
+      // A column left out of the file keeps the item's own text.
+      const merged = { ...raw };
+      if (item) {
+        for (const [column, key] of Object.entries(EDITABLE_FIELDS)) {
+          if (merged[key] === undefined) merged[key] = item[column] || '';
+        }
+      }
+      const parsed = parseItemFields(merged);
+      if (parsed.error) return res.status(400).json({ error: `Row ${i + 1}: ${parsed.error}` });
+      if (item && seen.has(id)) return res.status(400).json({ error: `Row ${i + 1}: the same item twice (${id}).` });
+      if (item) seen.add(id);
+      const blank = (v) => v === undefined || v === null || String(v).trim() === '';
+      const count = blank(raw.count) ? (item ? null : 1) : parseCount(raw.count);
+      if (count === undefined || (!blank(raw.count) && count == null)) return res.status(400).json({ error: `Row ${i + 1}: the count must be a whole number from 0 to ${MAX_COUNT}.` });
+      const current = blank(raw.currentCount) ? null : parseCount(raw.currentCount);
+      if (!blank(raw.currentCount) && current == null) return res.status(400).json({ error: `Row ${i + 1}: the current count must be a whole number from 0 to ${MAX_COUNT}.` });
+      plans.push({ item, fields: parsed.fields, count, current, required: typeof raw.countRequired === 'boolean' ? raw.countRequired : null });
+    }
+    // New items, at the end of the list.
+    const fresh = plans.filter(pl => !pl.item);
+    if (fresh.length) {
+      let sortOrder = Math.max(0, ...(existingRows || []).map(r => r.sort_order || 0));
+      const rows = fresh.map(pl => {
+        sortOrder += 10;
+        const start = pl.current != null ? pl.current : pl.count;
+        return {
+          id: 'uii_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
+          ...pl.fields, baseline_count: pl.count, baseline_set_at: now, current_count: start, current_note: '',
+          ...(pl.required === true ? { count_required: true } : {}),
+          sort_order: sortOrder, created_at: now, updated_at: now,
+        };
+      });
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await supabase.from('unit_inventory_items').insert(rows.slice(i, i + 500));
+        if (error) return sendSupabaseError(res, error);
+      }
+      const evErr = await insertEvents(rows.map(r => eventRow(r, listing, {
+        event_type: 'created', count_after: r.current_count, baseline_after: r.baseline_count,
+        actor_type: 'owner', actor_name: actor, actor_uid: String(ownerUid), created_at: now,
+      })));
+      if (evErr) return sendSupabaseError(res, evErr);
+    }
+    // Items already there: only what changed.
+    let updated = 0;
+    const events = [];
+    const counts = [];
+    for (const pl of plans.filter(x => x.item)) {
+      const { item } = pl;
+      const changes = describeEdit(item, pl.fields);
+      const patch = {};
+      if (Object.keys(changes).length) Object.assign(patch, pl.fields);
+      if (pl.required !== null && hasRequired && !!item.count_required !== pl.required) patch.count_required = pl.required;
+      const rebase = pl.count != null && pl.count !== item.baseline_count;
+      if (rebase) Object.assign(patch, { baseline_count: pl.count, baseline_set_at: now });
+      const recount = pl.current != null && pl.current !== item.current_count;
+      if (!Object.keys(patch).length && !recount) continue;
+      updated += 1;
+      if (Object.keys(patch).length) {
+        const { error } = await supabase.from('unit_inventory_items').update({ ...patch, updated_at: now }).eq('id', item.id);
+        if (error) return sendSupabaseError(res, error);
+      }
+      const after = { ...item, ...patch };
+      if (Object.keys(changes).length) {
+        events.push(eventRow(after, listing, { event_type: 'edited', changes, actor_type: 'owner', actor_name: actor, actor_uid: String(ownerUid), created_at: now }));
+      }
+      if (rebase) {
+        events.push(eventRow(after, listing, {
+          event_type: 'rebaseline', baseline_before: item.baseline_count, baseline_after: pl.count,
+          count_before: item.current_count, count_after: item.current_count,
+          actor_type: 'owner', actor_name: actor, actor_uid: String(ownerUid), created_at: now,
+        }));
+      }
+      if (recount) counts.push({ itemId: item.id, count: pl.current });
+    }
+    if (events.length) {
+      const evErr = await insertEvents(events);
+      if (evErr) return sendSupabaseError(res, evErr);
+    }
+    // Current counts as the owner's own count (their history entries too).
+    if (counts.length) {
+      const result = await applyCountUpdates({ listing, updates: counts, actorType: 'owner', actorName: actor, actorUid: String(ownerUid), lang: req.body?.lang });
+      if (result.supabaseError) return sendSupabaseError(res, result.supabaseError);
+      if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    }
+    await auditLog({
+      entity: 'unit_inventory', entityId: listing.id, action: 'import_items',
+      actorUid: String(ownerUid), actorName: actor, after: { listingId: listing.id, added: fresh.length, updated },
+    });
+    res.json({ added: fresh.length, updated, unchanged: plans.length - fresh.length - updated });
+  });
+
   // PUT /items/:id — body: { ownerUid, actorName, areaEn, …, noteEs }.
   // Edits how an item is described. Counts are not changed here: the
   // current count goes through /counts and the baseline through

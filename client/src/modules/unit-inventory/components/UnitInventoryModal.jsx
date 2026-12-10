@@ -31,7 +31,7 @@ import { HistoryList } from "./History";
 import { FunctionCheckEditor } from "./FunctionChecks";
 import { PeopleLinks, OwnerTasks, ResolveDamage, PendingInbox, LastOpenedLine, notRegistered } from "./OwnerService";
 import { AreaRules } from "./AreaChecklist";
-import { itemsFromCsv } from "../csv";
+import { itemsFromCsv, csvFromItems, importSummary } from "../csv";
 import { UINV_CSS } from "../styles";
 
 // The descriptive fields of an item. Each is also the key of its label in
@@ -180,7 +180,8 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
 
   const run = async (fn, okText) => {
     setBusy(true); setMsg(null);
-    try { await fn(); if (okText) setMsg({ text: okText }); }
+    // A step may return its own message (a string) in place of okText.
+    try { const r = await fn(); if (typeof r === 'string') setMsg({ text: r }); else if (okText) setMsg({ text: okText }); }
     catch (e) { setMsg({ err: true, text: e?.message || String(e) }); }
     finally { setBusy(false); }
   };
@@ -590,15 +591,41 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
     e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => { setForm(null); setImportState(itemsFromCsv(String(reader.result || ''))); };
+    reader.onload = () => {
+      setForm(null);
+      const parsed = itemsFromCsv(String(reader.result || ''), (items || []).map(it => it.id));
+      setImportState({ ...parsed, summary: importSummary(parsed.items, items || []) });
+    };
     reader.onerror = () => setMsg({ err: true, text: String(reader.error || 'read failed') });
     reader.readAsText(file);
   };
   const confirmImport = () => run(async () => {
-    await api.post(`${unitBase}/items`, { ...who, items: importState.items });
+    const d = await api.post(`${unitBase}/import`, { ...who, lang, items: importState.items });
     setImportState(null);
     await load();
+    return T('importDone', { added: d.added || 0, updated: d.updated || 0, unchanged: d.unchanged || 0 });
   }, T('saved'));
+
+  // The whole inventory as a spreadsheet, in the columns the import
+  // reads: edit it and load it back to update the same items.
+  const exportCsv = () => {
+    try {
+      const blob = new Blob([csvFromItems(items || [])], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const apt = String(listing.apt || listing.id || '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '');
+      const d = new Date();
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      a.href = url;
+      a.download = `${T('exportFile')}${apt ? '-' + apt : ''}-${day}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setMsg({ err: true, text: e?.message || String(e) });
+    }
+  };
 
   const linkAction = (action) => {
     if (action === 'regenerate' && !window.confirm(T('linkRegenConfirm'))) return;
@@ -770,6 +797,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
           <>
             <div className="uinv-row" style={{ marginBottom: 10 }}>
               <button type="button" className="uinv-btn uinv-btn-p" disabled={busy} onClick={() => openForm({ ...EMPTY_FORM })}>{T('addItem')}</button>
+              <button type="button" className="uinv-btn" disabled={busy || !items.length} onClick={exportCsv}>{T('exportCsv')}</button>
               <button type="button" className="uinv-btn" disabled={busy} onClick={() => fileRef.current && fileRef.current.click()}>{T('importCsv')}</button>
               {areaGroups.length > 0 && (
                 <button type="button" className="uinv-btn" aria-pressed={organizing} disabled={busy} onClick={() => setOrganizing(v => !v)}>{T('orgOpen')}</button>
@@ -794,14 +822,19 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
                 {importState.problems.map((p, i) => (
                   <div key={i} className="uinv-msg uinv-msg-err">
                     {p.code === 'noHeader' ? T('importNoHeader')
-                      : T('importBadRow', { row: p.row, problem: T(p.code === 'badCount' ? 'importBadCount' : 'importNeedName') })}
+                      : T('importBadRow', { row: p.row, problem: T(p.code === 'badCount' ? 'importBadCount' : p.code === 'duplicateId' ? 'importDuplicateId' : 'importNeedName') })}
                   </div>
                 ))}
                 {importState.items.length === 0 && importState.problems.length === 0 && <p className="uinv-help">{T('importNoRows')}</p>}
-                {importState.items.length > 0 && <p className="uinv-help">{T('importPreview', { n: importState.items.length })}</p>}
+                {importState.items.length > 0 && importState.problems.length === 0 && (
+                  <>
+                    <p className="uinv-help uinv-import-summary"><b>{T('importPreview', importState.summary)}</b></p>
+                    {importState.summary.updated + importState.summary.unchanged > 0 && <p className="uinv-help">{T('importKeeps')}</p>}
+                  </>
+                )}
                 <div className="uinv-row">
-                  <button type="button" className="uinv-btn uinv-btn-p" disabled={busy || !importState.items.length || importState.problems.length > 0} onClick={confirmImport}>
-                    {T('importConfirm', { n: importState.items.length })}
+                  <button type="button" className="uinv-btn uinv-btn-p" disabled={busy || !importState.items.length || importState.problems.length > 0 || importState.summary.added + importState.summary.updated === 0} onClick={confirmImport}>
+                    {T('importConfirm')}
                   </button>
                   <button type="button" className="uinv-btn" disabled={busy} onClick={() => setImportState(null)}>{T('cancel')}</button>
                 </div>
