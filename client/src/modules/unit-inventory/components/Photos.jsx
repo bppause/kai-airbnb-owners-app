@@ -6,6 +6,7 @@
 // photos fetches them then.
 
 import React, { useRef, useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { compressImage } from "../../../core/utils";
 import { tr, primaryText } from "../strings";
 
@@ -15,10 +16,93 @@ export const MAX_PROOF_PHOTOS = 3;
 // show the item and its state, so they are shrunk further than the rest.
 const PROOF_SIZE = { maxPx: 720, quality: 0.6 };
 
-// Thumbnails that open full-screen on a tap. `onRemove(index)` adds a
-// remove corner to each. `alt` / `removeLabel` word them for whatever
-// the photos are of.
-export function PhotoStrip({ photos, lang, onRemove, alt, removeLabel }) {
+// The photo viewer: one photo as large as the screen allows, over
+// everything (rendered into <body>, so no panel clips it). With several,
+// ‹ › buttons, the arrow keys and a swipe go through them ("2 / 3").
+// ✕, Escape or a tap beside the photo closes it. `caption` names what
+// the photos are of; `loading` says more photos are on their way.
+export function Lightbox({ lang, photos, start = 0, alt, caption, loading = false, onClose }) {
+  const T = (k, v) => tr(lang, k, v);
+  const n = photos ? photos.length : 0;
+  const [at, setAt] = useState(Math.min(Math.max(start, 0), Math.max(n - 1, 0)));
+  const closeRef = useRef(null);
+  const swipe = useRef(null);
+  // A swipe ends in a click too: that one must not close the viewer.
+  const swiped = useRef(false);
+  const tapAway = (e) => { if (e.target === e.currentTarget && !swiped.current) onClose(); swiped.current = false; };
+  const i = Math.min(at, Math.max(n - 1, 0));
+  const go = (d) => { if (n > 1) setAt(x => (Math.min(x, n - 1) + d + n) % n); };
+  useEffect(() => {
+    const before = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    if (closeRef.current) closeRef.current.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      if (before && typeof before.focus === 'function') before.focus();
+    };
+  }, []);
+  useEffect(() => {
+    const key = (e) => {
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); }
+      else if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'ArrowLeft') go(-1);
+    };
+    // Capture, so Escape closes the photo and not the panel behind it.
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [n, onClose]);
+  if (!n || typeof document === 'undefined') return null;
+  const photo = photos[i];
+  const label = caption || alt || T('photoAlt');
+  return createPortal(
+    <div className="uinv-lightbox" role="dialog" aria-modal="true" aria-label={label}
+      onClick={tapAway}
+      onPointerDown={e => { swipe.current = { x: e.clientX, y: e.clientY }; swiped.current = false; }}
+      onPointerUp={e => {
+        const s = swipe.current; swipe.current = null;
+        if (!s) return;
+        const dx = e.clientX - s.x, dy = e.clientY - s.y;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { swiped.current = true; go(dx < 0 ? 1 : -1); }
+      }}>
+      <style>{LIGHTBOX_CSS}</style>
+      <button type="button" ref={closeRef} className="uinv-lb-btn uinv-lb-close" aria-label={T('close')} onClick={onClose}>✕</button>
+      {n > 1 && <button type="button" className="uinv-lb-btn uinv-lb-prev" aria-label={T('photoPrev')} onClick={() => go(-1)}>‹</button>}
+      <figure className="uinv-lb-figure" onClick={tapAway}>
+        <img key={photo.id || i} src={photo.data} alt={alt || label} draggable={false} />
+        {(caption || n > 1 || loading) && (
+          <figcaption className="uinv-lb-caption">
+            {caption && <span>{caption}</span>}
+            {n > 1 && <span className="uinv-lb-count">{T('photoOf', { i: i + 1, n })}</span>}
+            {loading && <span className="uinv-lb-count">{T('loading')}</span>}
+          </figcaption>
+        )}
+      </figure>
+      {n > 1 && <button type="button" className="uinv-lb-btn uinv-lb-next" aria-label={T('photoNext')} onClick={() => go(1)}>›</button>}
+    </div>,
+    document.body,
+  );
+}
+// Carried with the viewer: it is rendered outside the inventory's own
+// styles (in <body>), so it brings what it needs.
+const LIGHTBOX_CSS = `
+.uinv-lightbox{position:fixed;inset:0;z-index:1000006;background:rgba(3,10,18,.94);display:flex;align-items:center;justify-content:center;padding:56px 12px 12px;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.uinv-lb-figure{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;max-width:100%;max-height:100%;min-width:0;flex:1;height:100%}
+.uinv-lb-figure img{max-width:100%;max-height:calc(100% - 44px);object-fit:contain;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.45);background:#111}
+.uinv-lb-caption{color:#f2f5f4;font:600 .95rem/1.3 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.uinv-lb-count{color:#b9c7c2;font-weight:500}
+.uinv-lb-btn{flex:none;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font:400 1.6rem/1 system-ui,sans-serif}
+.uinv-lb-btn:hover,.uinv-lb-btn:focus-visible{background:rgba(255,255,255,.28);outline:none}
+.uinv-lb-close{position:absolute;top:10px;right:10px;width:44px;height:44px;font-size:1.2rem}
+.uinv-lb-prev,.uinv-lb-next{width:48px;height:64px;margin:0 4px;font-size:2.2rem}
+@media (max-width:600px){.uinv-lb-prev,.uinv-lb-next{position:absolute;bottom:14px;width:56px;height:48px}.uinv-lb-prev{left:12px}.uinv-lb-next{right:12px}.uinv-lightbox{padding:56px 6px 72px}}
+`;
+
+// Thumbnails that open in the photo viewer on a tap. `onRemove(index)`
+// adds a remove corner to each. `alt` / `removeLabel` word them for
+// whatever the photos are of; `caption` titles the viewer.
+export function PhotoStrip({ photos, lang, onRemove, alt, removeLabel, caption }) {
   const [open, setOpen] = useState(null);
   if (!photos || !photos.length) return null;
   const altText = alt || tr(lang, 'damagePhotoAlt');
@@ -37,9 +121,7 @@ export function PhotoStrip({ photos, lang, onRemove, alt, removeLabel }) {
         ))}
       </div>
       {open !== null && photos[open] && (
-        <div className="uinv-lightbox" role="dialog" aria-modal="true" onClick={() => setOpen(null)}>
-          <img src={photos[open].data} alt={altText} />
-        </div>
+        <Lightbox lang={lang} photos={photos} start={open} alt={altText} caption={caption} onClose={() => setOpen(null)} />
       )}
     </>
   );
@@ -139,16 +221,29 @@ const primaryCache = new Map();
 // An item's primary photo (the first the owner added) as a thumbnail on
 // its card, so whoever counts sees at a glance what the item looks like.
 // Fetched only once the card comes near the screen: a long list doesn't
-// load every picture up front. A tap opens it full screen — or, `still`,
-// it is just a picture (inside something else that is tapped, like a
-// search result); `small` makes it 52px.
-export function ItemThumb({ lang, item, load, still = false, small = false }) {
+// load every picture up front. A tap opens it in the photo viewer —
+// with all the item's photos when `loadAll(item)` is given and it has
+// more than one (a "📷 n" badge says so) — or, `still`, it is just a
+// picture (inside something else that is tapped, like a search result);
+// `small` makes it 52px.
+export function ItemThumb({ lang, item, load, loadAll, still = false, small = false }) {
   const T = (k, v) => tr(lang, k, v);
   const key = `${item.id}:${item.photoCount || 0}`;
   const ref = useRef(null);
   const [photo, setPhoto] = useState(() => primaryCache.get(key) || null);
   const [gone, setGone] = useState(false);
-  const [big, setBig] = useState(false);
+  // The viewer's photos: null = closed.
+  const [big, setBig] = useState(null);
+  const [bigLoading, setBigLoading] = useState(false);
+  const more = !!loadAll && (item.photoCount || 0) > 1;
+  const openBig = () => {
+    if (!photo) return;
+    setBig([photo]);
+    if (!more) return;
+    setBigLoading(true);
+    loadAll(item).then(list => { if (list && list.length) setBig(b => (b ? list : b)); })
+      .catch(() => {}).finally(() => setBigLoading(false));
+  };
   useEffect(() => {
     const cached = primaryCache.get(key);
     if (cached) { setPhoto(cached); return undefined; }
@@ -185,14 +280,13 @@ export function ItemThumb({ lang, item, load, still = false, small = false }) {
   }
   return (
     <>
-      <button type="button" ref={ref} className={`uinv-primary${small ? ' uinv-primary-sm' : ''}`} disabled={!photo} onClick={() => setBig(true)}
+      <button type="button" ref={ref} className={`uinv-primary${small ? ' uinv-primary-sm' : ''}`} disabled={!photo} onClick={openBig}
         aria-label={T('photoPrimaryOpen', { name })}>
         {photo ? <img src={photo.data} alt={T('photoPrimaryAlt', { name })} /> : <span aria-hidden="true">📷</span>}
+        {photo && more && <span className="uinv-primary-n" aria-hidden="true">📷 {item.photoCount}</span>}
       </button>
-      {big && photo && (
-        <div className="uinv-lightbox" role="dialog" aria-modal="true" aria-label={T('photoPrimaryAlt', { name })} onClick={() => setBig(false)}>
-          <img src={photo.data} alt={T('photoPrimaryAlt', { name })} />
-        </div>
+      {big && (
+        <Lightbox lang={lang} photos={big} alt={T('photoPrimaryAlt', { name })} caption={name} loading={bigLoading} onClose={() => setBig(null)} />
       )}
     </>
   );
@@ -255,7 +349,7 @@ export function ItemPhotos({ lang, item, store, onCount, onError, showLabel = 'p
       const withPrimary = !!store.loadFirst;
       return (
         <div className={`uinv-photos${withPrimary ? ' uinv-photos-primary' : ''}`}>
-          {withPrimary && <ItemThumb lang={lang} item={item} load={store.loadFirst} />}
+          {withPrimary && <ItemThumb lang={lang} item={item} load={store.loadFirst} loadAll={store.load} />}
           {(!withPrimary || canEdit || count > 1) && (
             <button type="button" className="uinv-btn uinv-btn-sm" disabled={loading} onClick={open}>{loading ? T('loading') : T(showLabel, { n: count })}</button>
           )}
@@ -272,7 +366,8 @@ export function ItemPhotos({ lang, item, store, onCount, onError, showLabel = 'p
   }
   return (
     <div className="uinv-photos">
-      <PhotoStrip photos={photos} lang={lang} alt={T('photoAlt')} removeLabel={T('photoRemove')} onRemove={canEdit ? remove : undefined} />
+      <PhotoStrip photos={photos} lang={lang} alt={T('photoAlt')} removeLabel={T('photoRemove')} onRemove={canEdit ? remove : undefined}
+        caption={primaryText(lang, item.nameEn, item.nameEs) || undefined} />
       <div className="uinv-row">
         {canEdit && photos.length < MAX_ITEM_PHOTOS && <PhotoButton lang={lang} room={MAX_ITEM_PHOTOS - photos.length} busyLabel={T('photoAdding')} onPhoto={add} onError={() => setBad(true)} />}
         {canEdit && photos.length >= MAX_ITEM_PHOTOS && <span className="uinv-meta">{T('photoMax', { n: MAX_ITEM_PHOTOS })}</span>}

@@ -229,8 +229,6 @@ export const UINV_CSS = `
 .uinv-thumb{position:relative;width:84px;height:84px;border-radius:10px;overflow:hidden;border:1px solid rgba(47,79,58,.24);background:#eef3f1;padding:0;cursor:pointer}
 .uinv-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .uinv-thumb-x{position:absolute;top:0;right:0;width:32px;height:32px;border:0;border-radius:0 0 0 10px;background:rgba(3,10,18,.7);color:#fff;font-size:.9rem;cursor:pointer}
-.uinv-lightbox{position:fixed;inset:0;z-index:1000006;background:rgba(3,10,18,.92);display:flex;align-items:center;justify-content:center;padding:12px;cursor:zoom-out}
-.uinv-lightbox img{max-width:100%;max-height:100%;border-radius:8px}
 .uinv-textarea{border:1px solid rgba(47,79,58,.28);border-radius:10px;padding:8px 10px;min-height:88px;font:inherit;font-size:16px;color:#102f3a;background:#fff;text-transform:none;letter-spacing:0;font-weight:400;width:100%;resize:vertical}
 .uinv-report{border:1px solid rgba(47,79,58,.18);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fff;display:grid;gap:4px}
 .uinv-report-when{font-weight:700;color:#203f2b}
@@ -249,10 +247,12 @@ export const UINV_CSS = `
 .uinv-org-items{display:grid;gap:4px;max-height:320px;overflow-y:auto;border:1px solid rgba(47,79,58,.14);border-radius:10px;padding:6px 10px;background:#fff}
 .uinv-org-item{min-height:44px;align-items:center}
 .uinv-photos-primary{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.uinv-primary{flex:none;width:96px;height:96px;padding:0;border:1px solid rgba(47,79,58,.2);border-radius:12px;overflow:hidden;background:#eef3f1;cursor:zoom-in;display:flex;align-items:center;justify-content:center;font-size:1.6rem;color:#8a9aa0}
+.uinv-primary{position:relative;flex:none;width:96px;height:96px;padding:0;border:1px solid rgba(47,79,58,.2);border-radius:12px;overflow:hidden;background:#eef3f1;cursor:zoom-in;display:flex;align-items:center;justify-content:center;font-size:1.6rem;color:#8a9aa0}
 .uinv-primary img{width:100%;height:100%;object-fit:cover;display:block}
 .uinv-primary:disabled{cursor:default}
 .uinv-primary-still{cursor:default}
+.uinv-primary-n{position:absolute;right:4px;bottom:4px;padding:1px 6px;border-radius:999px;background:rgba(3,10,18,.72);color:#fff;font-size:.72rem;font-weight:700;line-height:1.5}
+.uinv-thumb{cursor:zoom-in}
 .uinv-primary-sm{width:52px;height:52px;border-radius:9px;font-size:1.2rem}
 /* inside a .uinv-field (whose label text is small capitals): normal text */
 .uinv-dmg-hits,.uinv-dmg-picked,.uinv-dmg-suggest,.uinv-damages .uinv-field .uinv-help,.uinv-damages .uinv-field .uinv-msg{text-transform:none;letter-spacing:0;font-size:.95rem;font-weight:400;color:#102f3a}

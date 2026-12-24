@@ -83,8 +83,8 @@ export function FunctionCheckList({ lang, checks, answers, items, busy, loadFirs
             <li key={c.id} id={`uinv-fn-${c.id}`} className={`uinv-fn-row${a ? ` uinv-fn-${a.status}` : ''}${a && a.batteries ? ' uinv-fn-bat-on' : ''}`}>
               <div className="uinv-fn-what">
                 {photos && c.photoCount > 0
-                  ? <ItemThumb lang={lang} item={photoSubject(c, c.photoCount)} load={photos.loadFirst} small />
-                  : item && loadFirst && <ItemThumb lang={lang} item={item} load={loadFirst} still small />}
+                  ? <ItemThumb lang={lang} item={photoSubject(c, c.photoCount)} load={photos.loadFirst} loadAll={photos.load} small />
+                  : item && loadFirst && <ItemThumb lang={lang} item={item} load={loadFirst} small />}
                 <div className="uinv-fn-text">
                   <strong>{labelOf(lang, c)}</strong>
                   {other && <span className="uinv-area-other">{other}</span>}
