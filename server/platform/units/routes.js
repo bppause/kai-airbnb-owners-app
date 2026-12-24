@@ -14,7 +14,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
-const { isCoOwner, carryCoOwnerLinks, newCoOwnerEmails } = require('../../core/co-owners');
+const { isCoOwner, carryCoOwnerLinks, newCoOwnerEmails, coOwnersHaving } = require('../../core/co-owners');
 
 module.exports = function createUnitsRouter(deps) {
   const {
@@ -91,10 +91,10 @@ module.exports = function createUnitsRouter(deps) {
     if (approvedCheckErr) return sendSupabaseError(res, approvedCheckErr);
     // A registered co-owner of an approved unit here is a member too: their
     // own unit still goes through approval below.
-    const { data: coOwnedApproved } = existingApproved ? { data: null } : await supabase
-      .from('listings').select('id')
-      .eq('community_id', communityId).eq('status','approved').contains('co_owners', [{ uid: String(ownerUid), status: 'accepted' }])
-      .limit(1).maybeSingle();
+    const { data: coOwnedRows } = existingApproved ? { data: null } : await supabase
+      .from('listings').select('id, owner_uid, co_owners')
+      .eq('community_id', communityId).eq('status','approved').contains('co_owners', coOwnersHaving({ uid: String(ownerUid) }));
+    const coOwnedApproved = (coOwnedRows || []).find(r => isCoOwner(r, ownerUid)) || null;
     if (!existingApproved && !coOwnedApproved) return res.status(403).json({ error: 'You must complete the initial registration before adding more units.', code:'not_approved_yet' });
 
     const { data: profileRow } = await supabase.from('app_users').select('whatsapp,notification_email').eq('uid', ownerUid).maybeSingle();

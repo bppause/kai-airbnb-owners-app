@@ -24,7 +24,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
-const { coOwnersOf, coStatus, normEmail } = require('../../core/co-owners');
+const { coOwnersOf, coOwnersHaving, coStatus, normEmail } = require('../../core/co-owners');
 
 const shortName = (name) => {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -58,7 +58,7 @@ module.exports = function createCoOwnerInvites(deps) {
     if (!e) return [];
     try {
       const { data, error } = await supabase.from('listings').select('*')
-        .eq('status', 'approved').eq('community_id', communityId).contains('co_owners', [{ email: e }]);
+        .eq('status', 'approved').eq('community_id', communityId).contains('co_owners', coOwnersHaving({ email: e }));
       if (error) return [];
       return (data || []).filter(r => r.owner_uid !== String(uid)).map(r => {
         const entry = coOwnersOf(r).find(c => normEmail(c && c.email) === e);
