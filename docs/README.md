@@ -17,6 +17,7 @@ docs/
 │   ├── DIAGRAMS.md
 │   ├── ROADMAP.md             ← multi-horizon conceptual roadmap
 │   ├── PITCH.md               ← investor / client / friends-and-family pitch
+│   ├── CO_OWNERS.md           ← co-owners as registered users of a unit
 │   └── USER_STORIES.md        ← cross-module user stories by persona
 └── modules/                   ← one folder per module slug
     ├── incidents/             ← live module

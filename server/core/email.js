@@ -31,7 +31,11 @@ const { DEFAULT_EMAIL_TEMPLATES, DEFAULT_EMAIL_TEMPLATES_EN } = require('../temp
 // ─── Shared recipient helpers ────────────────────────────────────────────────
 // Pure functions; exported at module scope (after the factory below) so
 // per-module sender files can import them without going through the factory.
-const getListingOwnerEmails = (listing) => normalizeRecipients([listing?.email, listing?.user_email, listing?.userEmail]);
+// The owner's emails and every co-owner's (co-owners get the owner's alerts).
+const getListingOwnerEmails = (listing) => normalizeRecipients([
+  listing?.email, listing?.user_email, listing?.userEmail,
+  ...[...(Array.isArray(listing?.co_owners) ? listing.co_owners : []), ...(Array.isArray(listing?.coOwners) ? listing.coOwners : [])].map(c => c && c.email),
+]);
 const getListingOperatorEmails = (listing) => normalizeRecipients([listing?.operator_email, listing?.operatorEmail]);
 
 module.exports = function createEmailHelpers({ supabase, resend, emailConfigured, EMAIL_FROM, getAppConfig }) {

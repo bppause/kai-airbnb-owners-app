@@ -27,6 +27,7 @@ import {
 import { INCIDENT_TYPES, GUEST_CATEGORIES } from "../../../modules/incidents/constants";
 import UserContact from "../../../core/contacts";
 import { IconEmail, IconWhatsApp } from "../../../core/ui/Icons";
+import { ownsUnit } from "../ownership";
 
 export default function UnitDetailCard({ l, incidents, canEdit=false, canDelete=false, onEdit, onDelete, onReport,
   user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false,
@@ -230,7 +231,7 @@ export default function UnitDetailCard({ l, incidents, canEdit=false, canDelete=
     const ti = INCIDENT_TYPES.find(t=>t.value===inc.type)||INCIDENT_TYPES[6];
     const ci = GUEST_CATEGORIES.find(c=>c.value===inc.category);
     const guests = normalizeOwnerGuests(inc);
-    const isOwner = Boolean(user?.uid && l.ownerUid === user.uid);
+    const isOwner = ownsUnit(l, user);
     const hasPendingRes = inc.status==='verified'&&!String(inc.ownerResolution||'').trim();
     const statusMeta = inc.status==='resolved'
       ? {label: isEn?'Closed':'Cerrado',         cls:'idd-status-resolved', icon:'✓'}

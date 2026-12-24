@@ -39,10 +39,15 @@ const parseCoOwners = (raw) => {
     const middleName = String(o.middleName || '').trim();
     const lastName = String(o.lastName || '').trim();
     const wa = String(o.whatsapp || '').trim();
+    // Optional: the co-owner's Google email. With it they can sign in and
+    // manage the unit (see core/co-owners.js).
+    const email = String(o.email || '').trim().toLowerCase();
     if (!firstName) return { ok: false, error: `Co-owner ${i + 1}: first name is required.` };
     if (!lastName) return { ok: false, error: `Co-owner ${i + 1}: last name is required.` };
     if (wa && !isValidWhatsApp(wa)) return { ok: false, error: `Co-owner ${i + 1}: WhatsApp must start with + and country code.` };
-    coOwners.push({ firstName, middleName, lastName, whatsapp: wa });
+    if (email && !isValidEmail(email)) return { ok: false, error: `Co-owner ${i + 1}: the email is not valid.` };
+    if (email && coOwners.some(c => c.email === email)) return { ok: false, error: `Co-owner ${i + 1}: that email is already on another co-owner.` };
+    coOwners.push(email ? { firstName, middleName, lastName, whatsapp: wa, email } : { firstName, middleName, lastName, whatsapp: wa });
   }
   return { ok: true, coOwners };
 };

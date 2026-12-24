@@ -14,6 +14,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
+const { isCoOwner, carryCoOwnerLinks, newCoOwnerEmails } = require('../../core/co-owners');
 
 module.exports = function createUnitsRouter(deps) {
   const {
@@ -21,7 +22,7 @@ module.exports = function createUnitsRouter(deps) {
     listingFromDb, listingToDb, notificationToDb, registrationFromListingRows,
     isThreeDigitApt, isValidEmail, isValidOptionalUrl, parseCoOwners,
     findApartmentConflict, validateApartmentUniqueness,
-    getCommunity, auditEvent, auditLog, publicAppUrl, sendListingChangeEmail,
+    getCommunity, auditEvent, auditLog, publicAppUrl, sendListingChangeEmail, sendCoOwnerInviteEmail,
     sendRegistrationSubmittedEmail, sendRegistrationReviewerEmail,
     sendTemplatedEmail, getEmailNotificationConfig, normalizeRecipients,
     getGlobalAdminEmails, getDelegateAdminsWithPermission, getCommunityAdminEmails,
@@ -88,12 +89,19 @@ module.exports = function createUnitsRouter(deps) {
       .eq('owner_uid', ownerUid).eq('community_id', communityId).eq('status','approved')
       .limit(1).maybeSingle();
     if (approvedCheckErr) return sendSupabaseError(res, approvedCheckErr);
-    if (!existingApproved) return res.status(403).json({ error: 'You must complete the initial registration before adding more units.', code:'not_approved_yet' });
+    // A registered co-owner of an approved unit here is a member too: their
+    // own unit still goes through approval below.
+    const { data: coOwnedApproved } = existingApproved ? { data: null } : await supabase
+      .from('listings').select('id')
+      .eq('community_id', communityId).eq('status','approved').contains('co_owners', [{ uid: String(ownerUid) }])
+      .limit(1).maybeSingle();
+    if (!existingApproved && !coOwnedApproved) return res.status(403).json({ error: 'You must complete the initial registration before adding more units.', code:'not_approved_yet' });
 
     const { data: profileRow } = await supabase.from('app_users').select('whatsapp,notification_email').eq('uid', ownerUid).maybeSingle();
     const ownerContact = String(profileRow?.whatsapp || '').trim();
     const googleEmail  = String(userEmail || '').trim().toLowerCase();
     const ownerEmail   = (profileRow?.notification_email || googleEmail);
+    if (googleEmail && coOwnersParsed.coOwners.some(c => c.email === googleEmail)) return res.status(400).json({ error: 'A co-owner cannot have the owner\'s own email.' });
 
     const community = await getCommunity(communityId);
     const towerLabel = community?.tower || 'KAI';
@@ -152,16 +160,24 @@ module.exports = function createUnitsRouter(deps) {
 
     const { data: existing, error: findError } = await supabase.from('listings').select('*').eq('id', req.params.id).single();
     if (findError || !existing) return res.status(404).json({ error: 'Not found' });
-    if (existing.owner_uid !== ownerUid && !(await canUpdateGlobalListing(ownerUid, actorEmail)) && !(await hasCommunityAdminPerm(ownerUid, actorEmail, existing.community_id||'kai', 'canManageListings'))) return res.status(403).json({ error: 'Forbidden' });
+    // A co-owner edits the unit like its owner, but the co-owner list stays
+    // as the owner (or an admin) left it.
+    const byCoOwner = existing.owner_uid !== ownerUid && isCoOwner(existing, ownerUid);
+    if (existing.owner_uid !== ownerUid && !byCoOwner && !(await canUpdateGlobalListing(ownerUid, actorEmail)) && !(await hasCommunityAdminPerm(ownerUid, actorEmail, existing.community_id||'kai', 'canManageListings'))) return res.status(403).json({ error: 'Forbidden' });
 
     if (!apt || !rooms || !guests) return res.status(400).json({ error: 'Missing required fields: apartment, rooms, and guests are required.' });
     if (!isThreeDigitApt(apt)) return res.status(400).json({ error: 'Apartment number must be exactly 3 digits, for example 000.' });
     if (operatorEmail && !isValidEmail(operatorEmail)) return res.status(400).json({ error: 'A valid operator email is required.' });
     if (!isValidOptionalUrl(airbnb)) return res.status(400).json({ error: 'Airbnb URL must start with http:// or https:// when provided.' });
-    const coOwnersParsed = parseCoOwners(coOwnersRaw || []);
+    const coOwnersParsed = byCoOwner
+      ? { ok: true, coOwners: Array.isArray(existing.co_owners) ? existing.co_owners : [] }
+      : parseCoOwners(coOwnersRaw || []);
     if (!coOwnersParsed.ok) return res.status(400).json({ error: coOwnersParsed.error });
+    const coOwnersNext = byCoOwner ? coOwnersParsed.coOwners : carryCoOwnerLinks(coOwnersParsed.coOwners, existing.co_owners);
+    const ownerGoogleEmail = String(existing.user_email || existing.email || '').trim().toLowerCase();
+    if (ownerGoogleEmail && coOwnersNext.some(c => c.email === ownerGoogleEmail)) return res.status(400).json({ error: 'A co-owner cannot have the owner\'s own email.' });
     try {
-      const conflict = await validateApartmentUniqueness([{ apt }], { ownerUid, excludeListingId: req.params.id, includePending: true, communityId: existing.community_id || 'kai' });
+      const conflict = await validateApartmentUniqueness([{ apt }], { ownerUid: existing.owner_uid, excludeListingId: req.params.id, includePending: true, communityId: existing.community_id || 'kai' });
       if (conflict) return res.status(409).json({ error: conflict.message, conflict });
     } catch(e) { return sendSupabaseError(res, e); }
 
@@ -176,9 +192,12 @@ module.exports = function createUnitsRouter(deps) {
     const update = { apt:String(apt).trim(), tower:towerForUpdate, rooms:String(rooms||''), guests:Number(guests||0), operator:operator||'', operator_email:String(operatorEmail||'').trim(), operator_whatsapp:String(operatorWhatsapp||'').trim(), contact:ownerContact, email:ownerEmail, airbnb:String(airbnb||'').trim() };
     const { data, error } = await supabase.from('listings').update(update).eq('id', req.params.id).select('*').single();
     if (error) return sendSupabaseError(res, error);
-    const { error: coErr } = await supabase.from('listings').update({ co_owners: coOwnersParsed.coOwners }).eq('id', req.params.id);
+    const { error: coErr } = await supabase.from('listings').update({ co_owners: coOwnersNext }).eq('id', req.params.id);
     if (coErr) warn('co_owners save failed (run schema migration): ' + (coErr.message || coErr));
-    else data.co_owners = coOwnersParsed.coOwners;
+    else data.co_owners = coOwnersNext;
+    // Newly added co-owner emails on an approved unit: they can sign in now.
+    const invite = !coErr && data.status === 'approved' ? newCoOwnerEmails(coOwnersNext, existing.co_owners) : [];
+    if (invite.length && sendCoOwnerInviteEmail) setImmediate(() => sendCoOwnerInviteEmail({ listing: data, emails: invite, appUrl: publicAppUrl(req) }).catch(e => warn('Co-owner invite failed: ' + (e?.message || e))));
     await auditEvent({ listingId:data.id, registrationId:data.registration_id, actorUid:ownerUid, actorName:existing.owner, action:'listing_updated', before:existing, after:data });
     await auditLog({ entity:'listing', entityId:data.id, action:'update', actorUid:ownerUid, actorEmail:actorEmail, actorName:existing.owner, before:existing, after:data });
     setImmediate(() => sendListingChangeEmail({ listing: listingFromDb(data), action:'updated', appUrl: publicAppUrl(req) }).catch(e => warn('Listing updated email failed: ' + (e?.message || e))));

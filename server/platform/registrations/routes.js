@@ -12,6 +12,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
+const { linkCoOwner, coOwnerEmails, coOwnersOf, normEmail } = require('../../core/co-owners');
 
 module.exports = function createRegistrationsRouter(deps) {
   const {
@@ -21,7 +22,7 @@ module.exports = function createRegistrationsRouter(deps) {
     normalizeLanguage, normalizeRecipients,
     getCommunity, publicAppUrl, auditEvent,
     sendRegistrationStatusEmail, sendRegistrationSubmittedEmail, sendRegistrationReviewerEmail,
-    sendTemplatedEmail, getEmailNotificationConfig,
+    sendTemplatedEmail, getEmailNotificationConfig, sendCoOwnerInviteEmail,
     getGlobalAdminEmails, getDelegateAdminsWithPermission, getCommunityAdminEmails,
     canManageRegistrations, getUserRole,
   } = deps;
@@ -51,18 +52,43 @@ module.exports = function createRegistrationsRouter(deps) {
     const result = registrationFromListingRows(updated || []);
     res.json(result);
     setImmediate(async () => { try { await sendRegistrationStatusEmail({ registration: result, appUrl: publicAppUrl(req), communityId }); } catch(e) { warn('Registration status email failed: ' + (e?.message || e)); } });
+    // An approved unit's co-owners with an email can sign in from now on.
+    if (status === 'approved' && sendCoOwnerInviteEmail) {
+      for (const row of updated || []) {
+        const emails = coOwnerEmails(row);
+        if (emails.length) setImmediate(() => sendCoOwnerInviteEmail({ listing: row, emails, appUrl: publicAppUrl(req) }).catch(e => warn('Co-owner invite failed: ' + (e?.message || e))));
+      }
+    }
   };
 
   const router = express.Router();
 
   // GET /status                        — current user's most-recent registration
+  //
+  // With `email` (the signed-in Google email), a co-owner a unit's owner
+  // added by that email is linked here (their uid saved on the unit), and
+  // someone who co-owns an approved unit in this community is approved
+  // without a registration of their own: { …, status:'approved',
+  // coOwner:true, listings: [the units they co-own] }.
   router.get('/status', async (req, res) => {
     if (!requireSupabaseEnv(res)) return;
     const uid = String(req.query.uid || '').trim();
     if (!uid) return res.status(400).json({ error: 'uid is required.' });
     const communityId = getCommunityId(req);
+    const email = normEmail(req.query.email);
+    const coOwned = email ? (await linkCoOwner(supabase, uid, email, warn)).filter(r => (r.community_id || 'kai') === communityId) : [];
     const { data: latest, error } = await supabase.from('listings').select('*').eq('owner_uid', uid).eq('community_id', communityId).in('status', ['pending','approved','declined']).order('created_at', { ascending:false }).limit(1).maybeSingle();
     if (error) return sendSupabaseError(res, error);
+    if (coOwned.length && (!latest || latest.status !== 'approved')) {
+      const me = coOwnersOf(coOwned[0]).find(c => normEmail(c && c.email) === email) || {};
+      const first = coOwned[0];
+      return res.json({
+        id: 'coowner_' + uid, communityId, userUid: uid,
+        userName: [me.firstName, me.middleName, me.lastName].filter(Boolean).join(' '),
+        userEmail: email, status: 'approved', reason: '', reviewedByUid: '', reviewedByName: '', reviewedAt: '',
+        createdAt: first.created_at, coOwner: true, listings: coOwned.map(listingFromDb),
+      });
+    }
     if (!latest) return res.json({ status:'none' });
     const regId = latest.registration_id;
     const query = supabase.from('listings').select('*').eq('owner_uid', uid).eq('community_id', communityId).eq('status', latest.status).order('apt', { ascending:true });

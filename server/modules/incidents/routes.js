@@ -13,6 +13,8 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
+const { isUnitOwner, withCoOwnerCopies } = require('../../core/co-owners');
+const newNoteId = () => 'not_' + uuidv4().slice(0, 8);
 
 function normalizeOwnerGuestsPayload(guests) {
   if (!Array.isArray(guests)) return [];
@@ -125,7 +127,7 @@ module.exports = function createIncidentsRouter(deps) {
     const savedIncident = incidentFromDb(data);
     await auditLog({ entity:'incident', entityId:data.id, action:'create', actorUid:reporterUid, actorName:reporterName, after:data });
     const notification = { id:'not_'+uuidv4().slice(0,8), communityId:incCommunityId, ownerUid:listing.owner_uid, listingId:listing.id, incidentId:savedIncident.id, title:'Nuevo incidente abierto - Apto '+listing.apt, message:String(savedIncident.desc||'').slice(0,160), isRead:false, emailSent:false, emailError:'', createdAt:new Date().toISOString() };
-    const { error: notificationError } = await supabase.from('notifications').insert(notificationToDb(notification));
+    const { error: notificationError } = await supabase.from('notifications').insert(withCoOwnerCopies(notification, listing, newNoteId).map(n => notificationToDb(n)));
     if (notificationError) warn('Notification save failed: ' + notificationError.message);
     res.json({ ...savedIncident, notificationSaved:!notificationError, emailQueued:Boolean(emailConfigured), emailSent:false, emailError:emailConfigured?'':'Resend email is not configured in Render.' });
     setImmediate(async () => {
@@ -152,9 +154,9 @@ module.exports = function createIncidentsRouter(deps) {
   router.patch('/:id/viewed', async (req, res) => {
     if (!requireSupabaseEnv(res)) return;
     const { ownerUid } = req.body || {};
-    const { data: inc, error: findErr } = await supabase.from('incidents').select('*, listings(owner_uid)').eq('id', req.params.id).single();
+    const { data: inc, error: findErr } = await supabase.from('incidents').select('*, listings(owner_uid, co_owners)').eq('id', req.params.id).single();
     if (findErr || !inc) return res.status(404).json({ error:'Incidente no encontrado.' });
-    if (inc.listings?.owner_uid !== ownerUid) return res.status(403).json({ error:'Solo el propietario puede marcar visto.' });
+    if (!isUnitOwner(inc.listings, ownerUid)) return res.status(403).json({ error:'Solo el propietario puede marcar visto.' });
     const { data, error } = await supabase.from('incidents').update({ owner_viewed_at:new Date().toISOString() }).eq('id', req.params.id).select('*').single();
     if (error) return sendSupabaseError(res, error);
     res.json(incidentFromDb(data));
@@ -180,7 +182,7 @@ module.exports = function createIncidentsRouter(deps) {
     }
     const { data: inc, error: findErr } = await supabase.from('incidents').select('*, listings(*)').eq('id', req.params.id).single();
     if (findErr || !inc) return res.status(404).json({ error:'Incidente no encontrado.' });
-    if (inc.listings?.owner_uid !== ownerUid) return res.status(403).json({ error:'Solo el propietario puede verificar este incidente.' });
+    if (!isUnitOwner(inc.listings, ownerUid)) return res.status(403).json({ error:'Solo el propietario puede verificar este incidente.' });
     const names = ownerGuests.map(ownerGuestFullName).filter(Boolean).join(', ');
     const cities = [...new Set(ownerGuests.map(g=>g.city).filter(Boolean))].join(', ');
     const countries = [...new Set(ownerGuests.map(g=>g.country).filter(Boolean))].join(', ');
@@ -211,7 +213,7 @@ module.exports = function createIncidentsRouter(deps) {
     if (!resText) return res.status(400).json({ error:'La respuesta del propietario es requerida.' });
     const { data: inc, error: findErr } = await supabase.from('incidents').select('*, listings(*)').eq('id', req.params.id).single();
     if (findErr || !inc) return res.status(404).json({ error:'Incidente no encontrado.' });
-    if (inc.listings?.owner_uid !== ownerUid) return res.status(403).json({ error:'Solo el propietario puede agregar la resolución.' });
+    if (!isUnitOwner(inc.listings, ownerUid)) return res.status(403).json({ error:'Solo el propietario puede agregar la resolución.' });
     if (inc.status !== 'verified') return res.status(400).json({ error:'Solo se puede agregar resolución a incidentes verificados.' });
     // Owner has done Step 2 — switch the SLA clock to admin_close so admins
     // are bounded too. Cycle count resets for the new event.
@@ -245,7 +247,7 @@ module.exports = function createIncidentsRouter(deps) {
     if (listing.owner_uid) {
       try {
         const note = { id:'not_'+uuidv4().slice(0,8), ownerUid:listing.owner_uid, listingId:listing.id, incidentId:data.id, title:'Incidente asignado a tu unidad - Apto '+listing.apt, message:String(existing.description||'').slice(0,160), isRead:false, emailSent:false, emailError:'', createdAt:new Date().toISOString() };
-        await supabase.from('notifications').insert(notificationToDb(note));
+        await supabase.from('notifications').insert(withCoOwnerCopies(note, listing, newNoteId).map(n => notificationToDb(n)));
       } catch(e) { warn('Assign notification insert failed: ' + (e?.message || e)); }
     }
     setImmediate(() => sendIncidentEmail({ listing:listingFromDb(listing), incident:updatedIncident, appUrl:publicAppUrl(req) }).catch(e => warn('Assign incident email failed: ' + (e?.message || e))));
@@ -325,7 +327,7 @@ module.exports = function createIncidentsRouter(deps) {
     if (ownerUid) {
       try {
         const note = { id:'not_'+uuidv4().slice(0,8), ownerUid, listingId:existing.apt_id||null, incidentId:data.id, title:'Incidente resuelto - Apto '+(existing.listings?.apt||''), message:`Tu incidente fue resuelto por ${actorName||actorEmail||'un administrador'}.`, isRead:false, emailSent:false, emailError:'', createdAt:new Date().toISOString() };
-        await supabase.from('notifications').insert(notificationToDb(note));
+        await supabase.from('notifications').insert(withCoOwnerCopies(note, existing.listings, newNoteId).map(n => notificationToDb(n)));
       } catch(e) { warn('Resolved notification insert failed: ' + (e?.message || e)); }
     }
     const resolvedIncident = incidentFromDb(data);

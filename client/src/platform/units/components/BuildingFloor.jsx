@@ -19,6 +19,7 @@ import { floorColor } from "../../../core/utils";
 import Overlay from "../../../core/ui/Overlay";
 import AptDoor from "./AptDoor";
 import UnitDetailCard from "./UnitDetailCard";
+import { ownsUnit } from "../ownership";
 
 export default function BuildingFloor({ floor, apts, incidents, user, contactProps, isGlobalAdmin, canEditGlobal, canDeleteGlobal, canResolveGlobal, onEdit, onDelete, onReport, onVerify, onResolve, onAddResolution, onFloorFilter, isOpen, onToggle }) {
   const { lang } = useApp();
@@ -74,7 +75,7 @@ export default function BuildingFloor({ floor, apts, incidents, user, contactPro
               key={`${udApt.id}-${unitDetailStep}`}
               l={udApt}
               incidents={incidents}
-              canEdit={user?.uid===udApt.ownerUid||isGlobalAdmin||canEditGlobal}
+              canEdit={ownsUnit(udApt,user)||isGlobalAdmin||canEditGlobal}
               canDelete={user?.uid===udApt.ownerUid||isGlobalAdmin||canDeleteGlobal}
               onEdit={()=>{setUnitDetailAptId(null);onEdit(udApt);}}
               onDelete={()=>{setUnitDetailAptId(null);onDelete(udApt);}}

@@ -11,13 +11,14 @@
 import React from "react";
 import { useApp } from "../../../core/app-state";
 import IRow from "./IRow";
+import { ownsUnit } from "../../../platform/units/ownership";
 
 export default function WorkflowGroup({ statusKey, icon, label, sublabel, color, incidents, listings, isOpen, onToggle, contactProps, isGlobalAdmin, canUpdateGlobal, canDeleteGlobal, canResolveGlobal, onResolve, onDelete, onVerify, onAddResolution, onUnitDetail, onIncidentDetail, onAssign, onCloseGeneral, hideUnit = false }) {
   const { user, lang } = useApp();
   const isEn = lang === 'en';
   const count = incidents.length;
   const myActionCount = !user?.uid ? 0 : incidents.filter(inc => {
-    const isMyListing = listings.find(l => l.id === inc.aptId)?.ownerUid === user.uid;
+    const isMyListing = ownsUnit(listings.find(l => l.id === inc.aptId), user);
     const hasPendingRes = inc.status === 'verified' && !String(inc.ownerResolution || '').trim();
     return (inc.status === 'open' || hasPendingRes) && isMyListing;
   }).length;
@@ -38,7 +39,7 @@ export default function WorkflowGroup({ statusKey, icon, label, sublabel, color,
           {count === 0
             ? <div className="wfg-empty">✓ {isEn ? 'None here' : 'Nada aquí'}</div>
             : incidents.map(inc => {
-                const isMyListing = !!(user?.uid && listings.find(l => l.id === inc.aptId)?.ownerUid === user.uid);
+                const isMyListing = !!(user?.uid && ownsUnit(listings.find(l => l.id === inc.aptId), user));
                 const hasPendingRes = inc.status === 'verified' && !String(inc.ownerResolution || '').trim();
                 const actionNeeded = (inc.status === 'open' || hasPendingRes) && isMyListing;
                 return <IRow key={inc.id} inc={inc} listings={listings} contactProps={contactProps} isGlobalAdmin={isGlobalAdmin} canUpdateGlobal={canUpdateGlobal} canDeleteGlobal={canDeleteGlobal} canResolveGlobal={canResolveGlobal} onResolve={onResolve} onDelete={onDelete} onVerify={onVerify} onAddResolution={onAddResolution} onUnitDetail={onUnitDetail} onIncidentDetail={onIncidentDetail} onAssign={onAssign} onCloseGeneral={onCloseGeneral} hideUnit={hideUnit} actionNeeded={actionNeeded}/>;

@@ -25,6 +25,7 @@ import { appText, categoryLabel } from "../../../core/i18n/app-text";
 import { GUEST_CATEGORIES } from "../constants";
 import GeneralIncidentsView from "./GeneralIncidentsView";
 import WorkflowGroup from "../components/WorkflowGroup";
+import { ownsUnit } from "../../../platform/units/ownership";
 
 export default function IncidentsView({ incidents, listings, quickFilter = null, onQuickFilterApplied = () => {}, contactProps = {}, isGlobalAdmin = false, canUpdateGlobal = false, canDeleteGlobal = false, canResolveGlobal = false, onAdd, onResolve, onDelete, onVerify, onAddResolution, onUnitDetail, onIncidentDetail, onAssign, onCloseGeneral, defaultTab = 'unit' }) {
   const { user, lang } = useApp();
@@ -53,7 +54,7 @@ export default function IncidentsView({ incidents, listings, quickFilter = null,
     if (quickFilter === "generalIncidents") { setTab('general'); setSf("all"); setCf("all"); setFloorFilter(null); onQuickFilterApplied(); return; }
   }, [quickFilter, onQuickFilterApplied]);
   const listingMap = Object.fromEntries(listings.map(l => [l.id, l]));
-  const myListingIds = new Set((user ? listings.filter(l => l.ownerUid === user.uid) : []).map(l => l.id));
+  const myListingIds = new Set((user ? listings.filter(l => ownsUnit(l, user)) : []).map(l => l.id));
   let list = [...incidents];
   list = list.filter(i => !i.isGeneral);
   // "I reported" — incidents the current user filed (any apartment)
@@ -112,7 +113,7 @@ export default function IncidentsView({ incidents, listings, quickFilter = null,
   if (dateTo)   list = list.filter(i => String(i.date || i.createdAt || '').slice(0, 10) <= dateTo);
   const actionWeight = (inc) => {
     if (!user?.uid) return 2;
-    const isMyListing = listings.find(l => l.id === inc.aptId)?.ownerUid === user.uid;
+    const isMyListing = ownsUnit(listings.find(l => l.id === inc.aptId), user);
     const hasPendingRes = inc.status === 'verified' && !String(inc.ownerResolution || '').trim();
     if ((inc.status === 'open' || hasPendingRes) && isMyListing) return 0;
     if ((isGlobalAdmin || canResolveGlobal) && inc.status === 'verified' && String(inc.ownerResolution || '').trim()) return 1;

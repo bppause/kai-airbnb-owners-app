@@ -16,6 +16,7 @@ import { getFloorNum } from "../../../core/utils";
 import { EmptyState } from "../../../core/ui/EmptyState";
 import OwnerDirectoryView from "../../users/views/OwnerDirectoryView";
 import BuildingFloor from "../components/BuildingFloor";
+import { ownsUnit } from "../ownership";
 
 export default function ListingsView({ listings, incidents, user, contactProps={}, isGlobalAdmin=false, canEditGlobal=false, canDeleteGlobal=false, canResolveGlobal=false, floorOpenState={}, onFloorToggle, onAdd, onEdit, onDelete, onReport, onVerify, onResolve, onAddResolution, onFloorFilter, onAssign, onCloseGeneral, onIncidentDetail }) {
   const { lang } = useApp();
@@ -24,7 +25,7 @@ export default function ListingsView({ listings, incidents, user, contactProps={
   const [mode, setMode]       = useState('building');
   const isEn = lang === 'en';
 
-  const scoped   = scope==='mine'&&user ? listings.filter(l=>l.ownerUid===user.uid) : listings;
+  const scoped   = scope==='mine'&&user ? listings.filter(l=>ownsUnit(l,user)) : listings;
   const filtered = scoped.filter(l=>{
     const q=search.toLowerCase();
     const coMatch=(l.coOwners||[]).some(co=>[co.firstName,co.middleName,co.lastName].filter(Boolean).join(' ').toLowerCase().includes(q)||String(co.whatsapp||'').includes(q));

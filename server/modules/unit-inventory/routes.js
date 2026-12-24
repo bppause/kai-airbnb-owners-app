@@ -6,7 +6,8 @@
 // (described in English and Spanish, grouped by area) with a count each.
 // Two audiences:
 //
-//   Owner   — the unit's owner (listings.owner_uid). The only one who can
+//   Owner   — the unit's owner (listings.owner_uid) or one of its
+//             registered co-owners (core/co-owners.js). The only ones who can
 //             add, edit or delete items, see the change history, manage
 //             the cleaning-service link, and re-baseline.
 //   Cleaner — whoever holds the unit's share link. No login: the random
@@ -117,6 +118,7 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { translate, translateEnabled, TranslateError } = require('./translate');
 const { suggestItems, SuggestError } = require('./suggest');
+const { isUnitOwner, withCoOwnerCopies } = require('../../core/co-owners');
 
 const MAX_NAME = 300;
 const MAX_AREA = 120;
@@ -448,11 +450,11 @@ module.exports = function createUnitInventoryRouter(deps) {
   // response itself and returns null when the caller may not proceed.
   const requireOwnedUnit = async (res, listingId, ownerUid) => {
     const { data, error } = await supabase.from('listings')
-      .select('id, owner_uid, owner, community_id, apt, tower')
+      .select('*')
       .eq('id', listingId).maybeSingle();
     if (error) { sendSupabaseError(res, error); return null; }
     if (!data) { res.status(404).json({ error: 'Unit not found.' }); return null; }
-    if (!ownerUid || data.owner_uid !== String(ownerUid)) {
+    if (!isUnitOwner(data, ownerUid)) {
       res.status(403).json({ error: 'Only the owner of this unit can manage its inventory.' });
       return null;
     }
@@ -1112,7 +1114,8 @@ module.exports = function createUnitInventoryRouter(deps) {
         title, message: String(message).slice(0, 300), isRead: false, emailSent: false, emailError: '',
         createdAt: new Date().toISOString(), kind: 'inventory',
       };
-      const { error } = await supabase.from('notifications').insert(notificationToDb(note));
+      const notes = withCoOwnerCopies(note, listing, () => 'not_' + uuidv4().slice(0, 8));
+      const { error } = await supabase.from('notifications').insert(notes.map(n => notificationToDb(n)));
       if (error) { warn('Inventory alert failed: ' + error.message); return; }
       const recipients = getListingOwnerEmails ? getListingOwnerEmails(listing) : [];
       if (!sendSpanishEmail || !recipients.length) return;
@@ -1127,7 +1130,7 @@ module.exports = function createUnitInventoryRouter(deps) {
             ? `<p>${full.map(l => `<a href="${esc(l.url)}" style="display:inline-block;margin:4px 8px 4px 0;padding:10px 14px;border-radius:8px;background:#0b5f3a;color:#ffffff;text-decoration:none;font-weight:bold">${esc(l.label)}</a>`).join('')}</p>`
             : (appUrl ? `<p><a href="${esc(appUrl)}">${esc(appUrl)}</a></p>` : '')),
       });
-      await supabase.from('notifications').update({ email_sent: !!result.sent, email_error: result.sent ? '' : (result.reason || '') }).eq('id', note.id);
+      await supabase.from('notifications').update({ email_sent: !!result.sent, email_error: result.sent ? '' : (result.reason || '') }).in('id', notes.map(n => n.id));
     } catch (e) {
       warn('Inventory notification failed: ' + (e?.message || e));
     }

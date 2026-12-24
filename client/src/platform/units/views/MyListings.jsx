@@ -18,6 +18,7 @@ import IRow from "../../../modules/incidents/components/IRow";
 import UnitPlate from "../components/UnitPlate";
 import AptContactPopup from "../components/AptContactPopup";
 import UnitDetailCard from "../components/UnitDetailCard";
+import { isCoOwnerOf } from "../ownership";
 
 export default function MyListings({ listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
   const { lang } = useApp();
@@ -133,10 +134,13 @@ export default function MyListings({ listings, allListings=listings, incidents, 
               const lVer  = lInc.filter(i=>i.status==='verified').length;
               const lRes  = lInc.filter(i=>i.status==='resolved').length;
               const isSel = selectedId===l.id;
+              // A co-owner manages the unit like the owner but can't delete it.
+              const coOwned = isCoOwnerOf(l, user);
               return (
                 <div key={l.id} className={`ml-listing${isSel?' ml-listing-sel':''}`}>
                   <div className="ml-listing-row apt-cpop-wrap" onClick={()=>{ setSelectedId(isSel?null:l.id); }}>
                     <UnitPlate apt={l.apt} tower={l.tower||getDefaultTower()} size="sm"/>
+                    {coOwned&&<span className="chip c-blue ml-coowner" title={isEn?`Main owner: ${l.owner||''}`:`Propietario principal: ${l.owner||''}`}>👥 {isEn?'Co-owner':'Copropietario'}</span>}
                     <div className="ml-listing-chips">
                       <span className="chip c-teal">🛏️ {l.rooms}</span>
                       <span className="chip c-blue">👥 {l.guests}</span>
@@ -157,7 +161,7 @@ export default function MyListings({ listings, allListings=listings, incidents, 
                       <button className="bsm bs-rep" onClick={()=>onReport(l)}>+ {isEn?'Report':'Reporte'}</button>
                       {onInventory&&<button className="bsm bs-edit" title={isEn?'Inventory':'Inventario'} onClick={()=>onInventory(l)}>📦 {isEn?'Inventory':'Inventario'}</button>}
                       <button className="bsm bs-edit" onClick={()=>onEdit(l)}>✏️</button>
-                      <button className="bsm bs-del" onClick={()=>onDelete(l)}>🗑️</button>
+                      {!coOwned&&<button className="bsm bs-del" onClick={()=>onDelete(l)}>🗑️</button>}
                     </div>
                     <span className={`fls-chev${isSel?' fls-chev-up':''}`} style={{marginLeft:'auto',flexShrink:0}}>›</span>
                     <AptContactPopup ownerName={l.owner} ownerEmail={l.userEmail||l.email} ownerWaRaw={l.contact} coOwners={l.coOwners||[]}/>
@@ -168,7 +172,7 @@ export default function MyListings({ listings, allListings=listings, incidents, 
                         l={l}
                         incidents={incidents}
                         canEdit
-                        canDelete
+                        canDelete={!coOwned}
                         onEdit={()=>onEdit(l)}
                         onDelete={()=>onDelete(l)}
                         onReport={()=>onReport(l)}

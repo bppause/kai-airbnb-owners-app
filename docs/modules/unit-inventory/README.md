@@ -709,7 +709,9 @@ unnoticed.
 | See the change history | yes | no |
 | Create, turn off, or replace the share link | yes | no |
 
-"Unit owner" is `listings.owner_uid`. Co-owners, operators and admins
+"Unit owner" is `listings.owner_uid` or a registered co-owner of the
+unit (see `docs/platform/CO_OWNERS.md`): co-owners have the owner's full
+access here and get the owner's inventory alerts. Operators and admins
 have no access in this version.
 
 ### The share link

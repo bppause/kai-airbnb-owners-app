@@ -19,21 +19,25 @@ import { validateWhatsApp, validateEmail } from "../../../core/utils";
 import { checkApartmentUnique } from "../../../core/api";
 import Overlay from "../../../core/ui/Overlay";
 import Tip from "../../../core/ui/Tip";
+import { isCoOwnerOf } from "../ownership";
 
-const EMPTY_CO_OWNER = { firstName:'', middleName:'', lastName:'', whatsapp:'' };
+const EMPTY_CO_OWNER = { firstName:'', middleName:'', lastName:'', whatsapp:'', email:'' };
 
 export default function ListingModal({ title, user, initial={}, onSave, onClose, config={} }) {
   const { lang } = useApp();
   const tips = localizedTooltips(config, lang);
   const isEn = lang === 'en';
   const [f,setF]=useState({apt:"",rooms:"2",guests:4,operator:"",operatorEmail:"",operatorWhatsapp:"",airbnb:"",...initial,tower:initial.tower||config?.community_tower||'KAI'});
-  const [coOwners,setCoOwners]=useState(Array.isArray(initial?.coOwners)&&initial.coOwners.length?initial.coOwners:[]);
+  const [coOwners,setCoOwners]=useState(Array.isArray(initial?.coOwners)&&initial.coOwners.length?initial.coOwners.map(o=>({...EMPTY_CO_OWNER,...o})):[]);
+  // A co-owner editing the unit sees the co-owner list but can't change it.
+  const coOwnerEditing = !!(initial?.id && isCoOwnerOf(initial, user));
+  const ownerEmail = String(initial?.id ? (initial.userEmail || initial.email || '') : (user?.email || '')).trim().toLowerCase();
   const [errors,setErrors]=useState({});
   const [coErrors,setCoErrors]=useState([]);
   const [checkingApt,setCheckingApt]=useState(false);
   const s=(k,v)=>{ setF(p=>({...p,[k]:v})); setErrors(e=>({...e,[k]:undefined})); };
 
-  const setCo=(i,k,v)=>setCoOwners(prev=>prev.map((o,idx)=>idx===i?{...o,[k]:v}:o));
+  const setCo=(i,k,v)=>{ setCoOwners(prev=>prev.map((o,idx)=>idx===i?{...o,[k]:v}:o)); setCoErrors(p=>p.map((ce,idx)=>idx===i&&ce?{...ce,[k]:undefined}:ce)); };
   const addCoOwner=()=>{ if(coOwners.length<3) setCoOwners(p=>[...p,{...EMPTY_CO_OWNER}]); };
   const removeCoOwner=(i)=>{ setCoOwners(p=>p.filter((_,idx)=>idx!==i)); setCoErrors(p=>p.filter((_,idx)=>idx!==i)); };
 
@@ -49,11 +53,16 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
   };
 
   const validateCoOwners=()=>{
-    const errs=coOwners.map(o=>{
+    if(coOwnerEditing){ setCoErrors([]); return true; }
+    const errs=coOwners.map((o,i)=>{
       const e={};
       if(!String(o.firstName||'').trim()) e.firstName=isEn?'First name required':'Nombre requerido';
       if(!String(o.lastName||'').trim()) e.lastName=isEn?'Last name required':'Apellido requerido';
       const waErr=validateWhatsApp(o.whatsapp,lang); if(waErr) e.whatsapp=waErr;
+      const em=String(o.email||'').trim().toLowerCase();
+      if(em&&!validateEmail(em)) e.email=isEn?'Enter a valid email':'Ingresa un correo válido';
+      else if(em&&em===ownerEmail) e.email=isEn?'That is the owner\'s own email':'Ese es el correo del propietario';
+      else if(em&&coOwners.some((x,j)=>j<i&&String(x.email||'').trim().toLowerCase()===em)) e.email=isEn?'Already used by another co-owner':'Ya lo tiene otro propietario';
       return e;
     });
     setCoErrors(errs);
@@ -99,8 +108,16 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
         <div className="fg full"><label>{appText(lang,"form.operatorWhatsappOptional")} {optLabel}</label><input className={inputCls("operatorWhatsapp")} type="tel" value={f.operatorWhatsapp} onChange={e=>s("operatorWhatsapp",e.target.value)} onBlur={e=>{const v=String(e.target.value||'').trim();const err=validateWhatsApp(v,lang);setErrors(p=>({...p,operatorWhatsapp:err||undefined}));}} placeholder="+57 300 000 0000"/>{errors.operatorWhatsapp?<span className="err-msg">{errors.operatorWhatsapp}</span>:<span className="help-msg">{isEn?'With country code, e.g. +57':'Con código de país, ej. +57'}</span>}</div>
         {/* ── Co-owners ────────────────────────────────────── */}
         <div className="fg full form-section-hdr">👥 {isEn?'Additional owners':'Propietarios adicionales'} {optLabel}</div>
-        {coOwners.length===0&&<div className="fg full" style={{color:'#6b9ba8',fontSize:'.83rem',margin:'-4px 0 4px'}}>{isEn?'Up to 3 additional owners can be added to this unit.':'Se pueden agregar hasta 3 propietarios adicionales a esta unidad.'}</div>}
-        {coOwners.map((co,i)=>(
+        {coOwnerEditing
+          ? <div className="fg full help-msg" style={{margin:'-4px 0 4px'}}>{isEn?'Only the main owner can change the co-owners.':'Solo el propietario principal puede cambiar los propietarios adicionales.'}</div>
+          : <div className="fg full help-msg" style={{margin:'-4px 0 4px'}}>{isEn?'Up to 3. Add a co-owner\'s Google email to let them sign in and manage this unit like you (except deleting it or changing co-owners); they also get the unit\'s alerts.':'Hasta 3. Agrega el correo de Google de un propietario para que pueda entrar y administrar esta unidad como tú (excepto eliminarla o cambiar propietarios); también recibe las alertas de la unidad.'}</div>}
+        {coOwnerEditing && coOwners.map((co,i)=>(
+          <div key={i} className="fg full co-owner-ro" style={{border:'1px solid #cce7ee',borderRadius:8,padding:'10px 14px',marginBottom:4,background:'#f5fbfd'}}>
+            <b>{[co.firstName,co.middleName,co.lastName].filter(Boolean).join(' ')}</b>
+            {co.email?<span className="help-msg"> · {co.email}</span>:null}
+          </div>
+        ))}
+        {!coOwnerEditing && coOwners.map((co,i)=>(
           <div key={i} className="fg full" style={{border:'1px solid #cce7ee',borderRadius:8,padding:'12px 14px',marginBottom:4,background:'#f5fbfd'}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}>
               <span style={{fontWeight:600,fontSize:'.85rem',color:'#1a4a5a'}}>{isEn?`Co-owner ${i+1}`:`Propietario ${i+1}`}</span>
@@ -126,12 +143,23 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
                 <input className={coErrors[i]?.whatsapp?'field-error':''} type="tel" value={co.whatsapp} onChange={e=>setCo(i,'whatsapp',e.target.value)} onBlur={e=>{const err=validateWhatsApp(e.target.value,lang);setCoErrors(p=>p.map((ce,idx)=>idx===i?{...ce,whatsapp:err||undefined}:ce));}} placeholder="+57 300 000 0000"/>
                 {coErrors[i]?.whatsapp?<span className="err-msg">{coErrors[i].whatsapp}</span>:<span className="help-msg">{isEn?'With country code':'Con código de país'}</span>}
               </div>
+              <div className="fg full">
+                <label>{isEn?'Google email (for access)':'Correo de Google (para acceso)'} {optLabel}</label>
+                <input className={coErrors[i]?.email?'field-error':''} type="email" autoCapitalize="none" value={co.email||''} onChange={e=>setCo(i,'email',e.target.value)} placeholder="nombre@gmail.com"/>
+                {coErrors[i]?.email
+                  ? <span className="err-msg">{coErrors[i].email}</span>
+                  : <span className="help-msg">{!String(co.email||'').trim()
+                      ? (isEn?'Without an email they are listed only as a contact.':'Sin correo queda solo como contacto.')
+                      : co.uid && String(initial?.coOwners?.[i]?.email||'').toLowerCase()===String(co.email).trim().toLowerCase()
+                        ? (isEn?'✓ Has signed in and can manage this unit.':'✓ Ya entró y puede administrar esta unidad.')
+                        : (isEn?'They will get an invitation by email and can sign in with Google.':'Recibirá una invitación por correo y podrá entrar con Google.')}</span>}
+              </div>
             </div>
           </div>
         ))}
-        {coOwners.length<3&&<div className="fg full"><button type="button" className="btn-ghost" style={{fontSize:'.83rem',padding:'6px 14px'}} onClick={addCoOwner}>+ {isEn?'Add co-owner':'Agregar propietario'}</button></div>}
+        {!coOwnerEditing&&coOwners.length<3&&<div className="fg full"><button type="button" className="btn-ghost" style={{fontSize:'.83rem',padding:'6px 14px'}} onClick={addCoOwner}>+ {isEn?'Add co-owner':'Agregar propietario'}</button></div>}
       </div>
-      <div className="mact"><button className="btn-ghost" onClick={onClose}>{appText(lang,"form.cancel")}</button><button className="btn-p" onClick={()=>{if(validate()) onSave({...f,apt:String(f.apt).trim(),tower:f.tower||getDefaultTower(),operatorEmail:String(f.operatorEmail||"").trim().toLowerCase(),operatorWhatsapp:String(f.operatorWhatsapp||"").trim(),airbnb:String(f.airbnb||"").trim(),coOwners:coOwners.map(o=>({...o,firstName:o.firstName.trim(),middleName:o.middleName.trim(),lastName:o.lastName.trim(),whatsapp:o.whatsapp.trim()}))});}}>{appText(lang,"form.save")}</button></div>
+      <div className="mact"><button className="btn-ghost" onClick={onClose}>{appText(lang,"form.cancel")}</button><button className="btn-p" onClick={()=>{if(validate()) onSave({...f,apt:String(f.apt).trim(),tower:f.tower||getDefaultTower(),operatorEmail:String(f.operatorEmail||"").trim().toLowerCase(),operatorWhatsapp:String(f.operatorWhatsapp||"").trim(),airbnb:String(f.airbnb||"").trim(),coOwners:coOwners.map(({uid,...o})=>({...o,firstName:String(o.firstName||'').trim(),middleName:String(o.middleName||'').trim(),lastName:String(o.lastName||'').trim(),whatsapp:String(o.whatsapp||'').trim(),email:String(o.email||'').trim().toLowerCase()}))});}}>{appText(lang,"form.save")}</button></div>
     </Overlay>
   );
 }

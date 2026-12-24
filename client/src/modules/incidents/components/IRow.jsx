@@ -23,11 +23,12 @@ import { appText, incidentTypeLabel, categoryLabel } from "../../../core/i18n/ap
 import UnitMiniCard from "../../../platform/units/components/UnitMiniCard";
 import UserContact from "../../../core/contacts";
 import { INCIDENT_TYPES, GUEST_CATEGORIES } from "../constants";
+import { ownsUnit } from "../../../platform/units/ownership";
 
 export default function IRow({ inc, listings = [], contactProps = {}, isGlobalAdmin = false, canUpdateGlobal = false, canDeleteGlobal = false, canResolveGlobal = false, onResolve, onDelete, onVerify, onAddResolution, onUnitDetail, onIncidentDetail, onAssign, onCloseGeneral, compact, naughtyMode, hideUnit = false, actionNeeded = false }) {
   const { user, lang } = useApp();
   const listing    = listings.find(l => l.id === inc.aptId);
-  const isOwner    = Boolean(user?.uid && listing?.ownerUid === user.uid);
+  const isOwner    = ownsUnit(listing, user);
   const isReporter = Boolean(user?.uid && inc.reporterUid === user.uid);
   const guests     = normalizeOwnerGuests(inc);
   const ti = INCIDENT_TYPES.find(t => t.value === inc.type) || INCIDENT_TYPES[6];
