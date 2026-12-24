@@ -4,7 +4,7 @@
 // alone (owners never see it), kept on their phone and, if they like, in
 // a WhatsApp message to themselves.
 import React, { useEffect, useState } from "react";
-import { api } from "../../../core/api";
+import { api, setApiLang } from "../../../core/api";
 import { tr, formatAgo, API_BASE } from "../strings";
 import { UINV_CSS } from "../styles";
 
@@ -21,6 +21,8 @@ export const saveInWhatsappHref = (lang, phone, token) =>
 
 export default function CleanerHubView({ token }) {
   const [lang, setLang] = useState(() => (readStored(LANG_KEY) === 'en' ? 'en' : 'es-CO'));
+  // This page's language is also the one the server answers in.
+  setApiLang(lang);
   const T = (k, v) => tr(lang, k, v);
   const [state, setState] = useState({ kind: 'loading' });
   useEffect(() => {

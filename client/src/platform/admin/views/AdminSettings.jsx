@@ -256,7 +256,7 @@ export default function AdminSettings({ config={}, user, listings=[], contactPro
   const updateUserRole = async (u, role) => {
     try {
       await api.post('/api/admin/delegate', { actorUid:user.uid, actorEmail:user.email, uid:u.uid, email:u.email, name:u.name, role, permissions: u.permissions || DEFAULT_DELEGATE_PERMISSIONS });
-      showToast(role === 'delegate_admin' ? '✅ Usuario delegado para aprobar registros' : role === 'global_admin' ? '✅ Usuario promovido a administrador global' : '✅ Delegación removida');
+      showToast('✅ ' + lt(lang, role === 'delegate_admin' ? 'Usuario delegado para aprobar registros' : role === 'global_admin' ? 'Usuario promovido a administrador global' : 'Delegación removida'));
       loadUsers();
     } catch(e) { captureAdminError('update-user-role', e); showToast(lt(lang,'Error actualizando delegado') + ': ' + (e.message||''), true); }
   };

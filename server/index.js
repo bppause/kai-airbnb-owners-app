@@ -155,6 +155,7 @@ const senderDeps = {
   getCommunityAdminEmails, getCommunityEscalationEmails,
   getDelegateAdminsWithPermission, getGlobalAdminEmails,
   emailConfigured,
+  supabase, // co-owner emails read the recipient's language
 };
 const {
   sendIncidentEmail, sendIncidentVerifiedEmail,
@@ -173,6 +174,8 @@ const {
 app.use(cors());
 
 app.use(express.json({ limit: '15mb' })); // photos stored as base64: 3 × ≤600KB each ≈ ≤2MB total
+// Every API answer's error/message in the user's language (X-App-Lang).
+app.use('/api', require('./core/messages').localizeResponses);
 
 // Retired tax vertical — 404 legacy /tax and /api/m/tax URLs before the SPA
 // catch-all would otherwise hand them the Airbnb app shell.

@@ -145,6 +145,14 @@
     "Define qué permisos recibe un administrador delegado nuevo por defecto.": "Define which permissions a new delegate admin receives by default.",
     "Guardar permisos predeterminados": "Save default permissions",
     "Permisos predeterminados guardados": "Default permissions saved",
-    "Los permisos estándar siempre se heredan.": "Standard user permissions are always inherited."
+    "Los permisos estándar siempre se heredan.": "Standard user permissions are always inherited.",
+    "Configuración de notificaciones guardada": "Notification settings saved",
+    "Error guardando": "Error saving",
+    "Por evento: horas hasta el recordatorio + máximo de recordatorios antes de detener.": "Per event: hours until the reminder + maximum reminders before stopping.",
+    "Desactiva un evento para detener su reloj de SLA por completo. \"Máx. recordatorios\" = 0 también detiene los reminders. Cuando el propietario completa el Paso 2, el SLA del Cierre del admin arranca automáticamente.": "Turn an event off to stop its SLA clock completely. \"Max. reminders\" = 0 also stops the reminders. When the owner completes Step 2, the admin-close SLA starts automatically.",
+    "Edita la misión en Español e Inglés de forma independiente.": "Edit the mission in Spanish and English separately.",
+    "Usuario delegado para aprobar registros": "User delegated to approve registrations",
+    "Usuario promovido a administrador global": "User promoted to global admin",
+    "Delegación removida": "Delegation removed"
   }
 }
