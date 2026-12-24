@@ -12,7 +12,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
-const { linkCoOwner, invitedCoOwnerEmails, coOwnersOf, normEmail } = require('../../core/co-owners');
+const { linkCoOwner, invitedCoOwnerEmails, coOwnersOf, coOwnersHaving, normEmail } = require('../../core/co-owners');
 const createCoOwnerRequests = require('./co-owner-requests');
 const createCoOwnerInvites = require('./co-owner-invites');
 
@@ -120,7 +120,7 @@ module.exports = function createRegistrationsRouter(deps) {
       // Invited as a co-owner of a unit an admin hasn't approved yet.
       if (email) {
         const { data: waiting } = await supabase.from('listings').select('apt, owner, owner_uid, co_owners')
-          .eq('community_id', communityId).eq('status', 'pending').contains('co_owners', [{ email }]).limit(1);
+          .eq('community_id', communityId).eq('status', 'pending').contains('co_owners', coOwnersHaving({ email })).limit(1);
         const w = (waiting || []).find(l => l.owner_uid !== uid);
         if (w) return withInvites({ status:'pending', userUid: uid, userEmail: email, coOwnerInvite: { apt: w.apt, ownerName: String(w.owner || '').trim().split(/\s+/)[0] || '' }, coOwnerRequests: requests });
       }

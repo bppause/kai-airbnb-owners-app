@@ -32,6 +32,12 @@
 
 const normEmail = (v) => String(v || '').trim().toLowerCase();
 
+// The filter value for "co_owners has an entry with these fields", for
+// supabase-js `.contains('co_owners', …)`. It must be a JSON string:
+// given an array, supabase-js writes a Postgres array literal
+// ({[object Object]}), which a jsonb column rejects, and the lookup fails.
+const coOwnersHaving = (fields) => JSON.stringify([fields]);
+
 const coOwnersOf = (row) => {
   const list = row && (row.co_owners !== undefined ? row.co_owners : row.coOwners);
   return Array.isArray(list) ? list : [];
@@ -98,7 +104,7 @@ const linkCoOwner = async (supabase, uid, email, warn = () => {}) => {
   if (!uid || !e) return none;
   try {
     const { data, error } = await supabase.from('listings').select('*')
-      .eq('status', 'approved').contains('co_owners', [{ email: e }]);
+      .eq('status', 'approved').contains('co_owners', coOwnersHaving({ email: e }));
     if (error) { warn('Co-owner lookup failed: ' + (error.message || error)); return none; }
     const out = { accepted: [], invites: [] };
     for (const row of data || []) {
@@ -141,7 +147,7 @@ const withCoOwnerCopies = (note, row, newId) => [
 
 module.exports = {
   withCoOwnerCopies,
-  normEmail, coOwnersOf, coStatus, isActiveCoOwner, isCoOwner, isUnitOwner, coOwnerUids, coOwnerEmails,
+  normEmail, coOwnersHaving, coOwnersOf, coStatus, isActiveCoOwner, isCoOwner, isUnitOwner, coOwnerUids, coOwnerEmails,
   invitedCoOwnerEmails, acceptedCoOwnerEmails, entryFor,
   carryCoOwnerLinks, newCoOwnerEmails, linkCoOwner,
 };
