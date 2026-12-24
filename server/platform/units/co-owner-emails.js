@@ -1,7 +1,8 @@
 // Co-owner emails — every email about co-owners, written so whoever gets it
 // knows at a glance what happened and what (if anything) they must do.
 //
-// Each email, Spanish first then English:
+// Each email is in the recipient's language when we know it
+// (app_users.language_preference); otherwise Spanish first, then English:
 //   - a subject that starts with the state or the action ("Acción
 //     requerida: …", "Solicitud enviada: …", "Aprobado: …");
 //   - one sentence saying what happened;
@@ -24,6 +25,15 @@
 'use strict';
 
 const { normalizeRecipients, escapeHtml } = require('../../core/utils');
+const { langOfEmail } = require('../../core/user-lang');
+
+// "Español / English" → the part for `lang` ('es' | 'en'), or as is.
+const side = (s, lang) => {
+  if (!lang || typeof s !== 'string') return s;
+  const i = s.indexOf(' / ');
+  if (i < 0) return s;
+  return lang === 'en' ? s.slice(i + 3) : s.slice(0, i);
+};
 
 // "Brian O." — enough to recognise the owner, for someone not yet confirmed.
 const shortName = (name) => {
@@ -42,8 +52,9 @@ const when = (iso, lang) => {
 // single "nothing to do" line when `waitOnly`).
 const half = ({ heading, intro, stepsTitle, steps, details, next, note }) => ({ heading, intro, stepsTitle, steps, details, next, note });
 
-// Text and HTML for a bilingual email: { es, en } halves + one button.
-const render = ({ es, en, button }) => {
+// Text and HTML: { es, en } halves + one button. With `lang` ('es' | 'en')
+// only that half; without, Spanish then English.
+const render = ({ es, en, button }, lang = null) => {
   const textHalf = (h) => [
     h.heading.toUpperCase(),
     '',
@@ -56,7 +67,11 @@ const render = ({ es, en, button }) => {
     ...(h.next ? ['', h.next] : []),
     ...(h.note ? ['', h.note] : []),
   ].join('\n');
-  const text = [textHalf(es), '', button ? `${button.label}: ${button.url}` : '', '', '———', '', textHalf(en)].join('\n');
+  const btn = button ? { ...button, label: side(button.label, lang) } : null;
+  const only = lang === 'en' ? en : lang === 'es' ? es : null;
+  const text = only
+    ? [textHalf(only), '', btn ? `${btn.label}: ${btn.url}` : ''].join('\n')
+    : [textHalf(es), '', btn ? `${btn.label}: ${btn.url}` : '', '', '———', '', textHalf(en)].join('\n');
 
   const p = (s, style = '') => `<p style="margin:0 0 10px;line-height:1.45;${style}">${escapeHtml(s)}</p>`;
   const htmlHalf = (h, withButton) => `
@@ -68,13 +83,13 @@ const render = ({ es, en, button }) => {
         ? `<ol style="margin:0;padding-left:20px;color:#2b2b2b">${h.steps.map(s => `<li style="margin:0 0 6px;line-height:1.45">${escapeHtml(s)}</li>`).join('')}</ol>`
         : p(h.steps[0], 'margin:0;color:#2b2b2b')}
     </div>
-    ${withButton && button ? `<p style="margin:16px 0"><a href="${escapeHtml(button.url)}" style="display:inline-block;padding:12px 18px;border-radius:9px;background:#0b5f3a;color:#ffffff;text-decoration:none;font-weight:bold">${escapeHtml(button.label)}</a></p>` : ''}
+    ${withButton && btn ? `<p style="margin:16px 0"><a href="${escapeHtml(btn.url)}" style="display:inline-block;padding:12px 18px;border-radius:9px;background:#0b5f3a;color:#ffffff;text-decoration:none;font-weight:bold">${escapeHtml(btn.label)}</a></p>` : ''}
     <table role="presentation" style="border-collapse:collapse;margin:6px 0 12px;font-size:14px">
       ${h.details.map(([k, v]) => `<tr><td style="padding:3px 12px 3px 0;color:#5b6f73;white-space:nowrap;vertical-align:top">${escapeHtml(k)}</td><td style="padding:3px 0;color:#17313a;font-weight:bold">${escapeHtml(v)}</td></tr>`).join('')}
     </table>
     ${h.next ? p(h.next, 'color:#33474d') : ''}
     ${h.note ? p(h.note, 'color:#6b7b80;font-size:13px') : ''}`;
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#17313a">
+  const html = only ? `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#17313a">${htmlHalf(only, true)}</div>` : `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#17313a">
     ${htmlHalf(es, true)}
     <hr style="border:0;border-top:1px solid #d9e2df;margin:22px 0">
     <div style="color:#33474d">${htmlHalf(en, false)}</div>
@@ -82,7 +97,7 @@ const render = ({ es, en, button }) => {
   return { text, html };
 };
 
-module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }) {
+module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity, supabase = null }) {
   const placeOf = async (listing) => {
     try {
       const comm = getCommunity ? await getCommunity(listing.community_id || 'kai') : null;
@@ -90,11 +105,13 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
     } catch (_e) { return listing.tower || ''; }
   };
   const base = (appUrl) => String(appUrl || '').replace(/\/$/, '');
+  // To one person, in their language when known (else both).
   const send = async (to, subject, body) => {
     try {
       const rcpt = normalizeRecipients(to);
       if (!rcpt.length || !sendSpanishEmail) return { sent: false, skipped: true };
-      return await sendSpanishEmail({ to: rcpt, subject, ...render(body) });
+      const lang = rcpt.length === 1 ? await langOfEmail(supabase, rcpt[0]) : null;
+      return await sendSpanishEmail({ to: rcpt, subject: side(subject, lang), ...render(body, lang), lang: lang === 'en' ? 'en' : 'es-CO' });
     } catch (e) {
       return { sent: false, reason: e?.message || String(e) };
     }
@@ -137,7 +154,7 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
           ],
           stepsTitle: 'What you need to do',
           steps: [
-            'Tap "Responder la invitación" (answer the invitation).',
+            'Tap "Answer the invitation".',
             `Sign in with Google using this same email: ${email}.`,
             'Under "👥 Co-owner invitation", tap ✅ Accept — or "No, thanks" if you are not a co-owner. No registration needed.',
           ],
@@ -228,7 +245,7 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
           intro: ['Only you, as the main owner, can answer. Until you do, this person has no access to the unit.'],
           stepsTitle: 'What you need to do',
           steps: [
-            'Tap "Revisar la solicitud" (opens "My Units").',
+            'Tap "Review the request" (opens "My Units").',
             'Under "👥 Co-owner requests", tap ✅ Approve if they co-own the apartment, or Decline if not or you don\'t know them.',
           ],
           details: details('en'),
@@ -296,7 +313,7 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
             heading: `Approved! You're a co-owner of Apt ${apt}`,
             intro: ['The main owner approved your request.'],
             stepsTitle: 'What you need to do',
-            steps: ['Tap "Entrar a la app" (open the app).', `Sign in with Google using this same email: ${email}.`, `Apt ${apt} shows under "My Units".`],
+            steps: ['Tap "Open the app".', `Sign in with Google using this same email: ${email}.`, `Apt ${apt} shows under "My Units".`],
             details: [['Apartment', unitEn], ['Email to sign in with', email], ['Approved', when(request.decided_at, 'en')]],
             next: 'You can see and handle incidents, the inventory and cleaning reports, and you get the same alerts as the owner. Since you asked, there is nothing more to accept; you can stop being a co-owner any time from "My Units".',
           }),

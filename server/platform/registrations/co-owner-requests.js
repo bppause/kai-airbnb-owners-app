@@ -20,6 +20,7 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
 const { coOwnersOf, coStatus, normEmail } = require('../../core/co-owners');
+const { langOfUid, both } = require('../../core/user-lang');
 
 const MAX_CO_OWNERS = 3;
 const clip = (v, n = 120) => String(v == null ? '' : v).trim().slice(0, n);
@@ -126,10 +127,11 @@ module.exports = function createCoOwnerRequests(deps) {
     res.json({ request: requestFromDb(row, listing) });
     setImmediate(async () => {
       const who = [row.first_name, row.last_name].filter(Boolean).join(' ');
+      const lang = await langOfUid(supabase, listing.owner_uid); // the main owner's
       await notify({
         id: 'not_' + uuidv4().slice(0, 8), communityId, ownerUid: listing.owner_uid, listingId: listing.id, incidentId: null,
-        title: `👥 Acción requerida: ${who} pide ser copropietario del Apto ${listing.apt}`,
-        message: `${who} (${email}) pide acceso como copropietario. Apruébalo o recházalo en Mis Unidades → "Solicitudes de copropietario". / Action required: approve or decline under My Units.`,
+        title: lang === 'en' ? `👥 Action required: ${who} asks to be a co-owner of Apt ${listing.apt}` : `👥 Acción requerida: ${who} pide ser copropietario del Apto ${listing.apt}`,
+        message: both(lang, `${who} (${email}) pide acceso como copropietario. Apruébalo o recházalo en Mis Unidades → "Solicitudes de copropietario".`, `${who} (${email}) asks for co-owner access. Approve or decline under My Units → "Co-owner requests".`),
         isRead: false, emailSent: false, emailError: '', createdAt: now, kind: 'co_owner_request',
       });
       if (sendCoOwnerRequestEmail) {
@@ -209,10 +211,16 @@ module.exports = function createCoOwnerRequests(deps) {
     await auditEvent({ listingId: listing.id, actorUid: ownerUid, actorName: ownerName, action: approved ? 'co_owner_request_approved' : 'co_owner_request_declined', reason: patch.reason, after: { email: r.requester_email } });
     res.json({ request: requestFromDb(done, listing), listing: approved ? deps.listingFromDb(listing) : undefined });
     setImmediate(async () => {
+      const lang = await langOfUid(supabase, r.requester_uid); // the requester's
+      const en = lang === 'en';
       await notify({
         id: 'not_' + uuidv4().slice(0, 8), communityId: listing.community_id || 'kai', ownerUid: r.requester_uid, listingId: listing.id, incidentId: null,
-        title: approved ? `✅ Eres copropietario del Apto ${listing.apt}` : `🚫 Solicitud de copropietario no aprobada — Apto ${listing.apt}`,
-        message: approved ? 'El propietario aprobó tu solicitud. / The owner approved your request.' : `El propietario no aprobó tu solicitud.${patch.reason ? ' Motivo: ' + patch.reason : ''} / The owner declined your request.`,
+        title: approved
+          ? (en ? `✅ You're a co-owner of Apt ${listing.apt}` : `✅ Eres copropietario del Apto ${listing.apt}`)
+          : (en ? `🚫 Co-owner request not approved — Apt ${listing.apt}` : `🚫 Solicitud de copropietario no aprobada — Apto ${listing.apt}`),
+        message: approved
+          ? both(lang, 'El propietario aprobó tu solicitud.', 'The owner approved your request.')
+          : both(lang, `El propietario no aprobó tu solicitud.${patch.reason ? ' Motivo: ' + patch.reason : ''}`, `The owner declined your request.${patch.reason ? ' Reason: ' + patch.reason : ''}`),
         isRead: false, emailSent: false, emailError: '', createdAt: now, kind: 'co_owner_request',
       });
       if (sendCoOwnerDecisionEmail) {

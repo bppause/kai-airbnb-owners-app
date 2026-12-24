@@ -37,7 +37,7 @@ module.exports = function createUnitsSenders(deps) {
 
   // Every co-owner email (invite, request, request sent, decision): see
   // co-owner-emails.js.
-  const coOwnerEmails = require('./co-owner-emails')({ sendSpanishEmail, getCommunity });
+  const coOwnerEmails = require('./co-owner-emails')({ sendSpanishEmail, getCommunity, supabase: deps.supabase });
 
   const { sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, sendCoOwnerAnswerEmail } = coOwnerEmails;
   return { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, sendCoOwnerAnswerEmail };

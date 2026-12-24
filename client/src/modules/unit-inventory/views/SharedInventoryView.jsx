@@ -19,7 +19,7 @@
 // is something to save.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../../../core/api";
+import { api, setApiLang } from "../../../core/api";
 import { tr, primaryText, parseCountInput, diffFromBaseline, tallyDiffs, groupByArea, noteForViewer, formatWhen, API_BASE } from "../strings";
 import { DiffSummary } from "../components/DiffMarks";
 import { ItemList, Toast, ViewSwitch, FilterBar, useAreaFolding, areaKey } from "../components/ItemList";
@@ -87,6 +87,8 @@ const restoreDraft = (token, items) => {
 
 export default function SharedInventoryView({ token }) {
   const [lang, setLang] = useState(initialLang);
+  // This page's language is also the one the server answers in.
+  setApiLang(lang);
   const T = (k, v) => tr(lang, k, v);
   const base = `${API_BASE}/shared/${encodeURIComponent(token)}`;
 

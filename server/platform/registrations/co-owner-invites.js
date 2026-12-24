@@ -25,6 +25,7 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
 const { coOwnersOf, coOwnersHaving, coStatus, normEmail } = require('../../core/co-owners');
+const { langOfUid, both } = require('../../core/user-lang');
 
 const shortName = (name) => {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -110,15 +111,18 @@ module.exports = function createCoOwnerInvites(deps) {
     if (was === entry.status) return; // nothing changed (answered twice)
     setImmediate(async () => {
       const kind = accept ? 'accepted' : (was === 'accepted' ? 'left' : 'declined');
+      // In the main owner's language when saved, else both.
+      const lang = await langOfUid(supabase, listing.owner_uid);
+      const apt = listing.apt;
       const title = {
-        accepted: `✅ ${who} aceptó ser copropietario del Apto ${listing.apt}`,
-        declined: `🚫 ${who} no aceptó ser copropietario del Apto ${listing.apt}`,
-        left: `🚪 ${who} dejó de ser copropietario del Apto ${listing.apt}`,
+        accepted: lang === 'en' ? `✅ ${who} accepted being a co-owner of Apt ${apt}` : `✅ ${who} aceptó ser copropietario del Apto ${apt}`,
+        declined: lang === 'en' ? `🚫 ${who} declined being a co-owner of Apt ${apt}` : `🚫 ${who} no aceptó ser copropietario del Apto ${apt}`,
+        left: lang === 'en' ? `🚪 ${who} left as co-owner of Apt ${apt}` : `🚪 ${who} dejó de ser copropietario del Apto ${apt}`,
       }[kind];
       const message = {
-        accepted: 'Ya puede administrar la unidad y recibe tus mismas alertas. / They accepted: they can now manage the unit.',
-        declined: 'No tiene acceso. Puede aceptar más adelante desde la app. / They declined; they can still accept later.',
-        left: 'Ya no tiene acceso ni recibe alertas. Puede volver a aceptar desde la app. / They left; they can accept again later.',
+        accepted: both(lang, 'Ya puede administrar la unidad y recibe tus mismas alertas.', 'They can now manage the unit and get the same alerts as you.'),
+        declined: both(lang, 'No tiene acceso. Puede aceptar más adelante desde la app.', 'They have no access. They can still accept later from the app.'),
+        left: both(lang, 'Ya no tiene acceso ni recibe alertas. Puede volver a aceptar desde la app.', 'They no longer have access or get alerts. They can accept again from the app.'),
       }[kind];
       try {
         await supabase.from('notifications').insert(notificationToDb({

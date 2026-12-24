@@ -130,8 +130,11 @@ Invited or declined co-owners get none.
 
 ## The co-owner emails
 
-All in `server/platform/units/co-owner-emails.js`, Spanish then English.
-Each has a subject that starts with the state or the action, one line on
+All in `server/platform/units/co-owner-emails.js`. Each goes in the
+recipient's language when they have saved one (the app's language switch,
+`app_users.language_preference`); for someone who hasn't (a co-owner who
+never signed in), Spanish then English. The in-app alerts follow the same
+rule. Each has a subject that starts with the state or the action, one line on
 what happened, a highlighted **"👉 Qué debes hacer / What you need to
 do"** box with numbered steps, the details (apartment, who, the email to
 sign in with, when) and one button.
@@ -148,6 +151,15 @@ sign in with, when) and one button.
 
 Buttons open the app on Mis Unidades (`/?view=my`). The person who asked
 only ever sees the owner's short name ("Brian O.").
+
+## Lookups by email (jsonb)
+
+"Units where this email or uid is a co-owner" uses
+`.contains('co_owners', coOwnersHaving({ email }))`, which sends JSON text
+(`cs.[{"email":"…"}]`). Never pass an array of objects to `.contains()` on
+`co_owners`: supabase-js writes it as a Postgres array literal
+(`cs.{[object Object]}`), the database rejects it, and the co-owner is
+never found (fixed in 1.53.2).
 
 ## Removing or changing a co-owner
 

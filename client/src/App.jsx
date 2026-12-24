@@ -20,7 +20,7 @@ import { Component, useCallback, useEffect, useRef, useState } from "react";
 import { APP_VERSION } from "./version.js";
 
 // ── Core (cross-cutting platform) ────────────────────────────────────────────
-import { api, getCommunityId, setCommunityId } from "./core/api";
+import { api, getCommunityId, setCommunityId, setApiLang } from "./core/api";
 import { AppStateProvider } from "./core/app-state";
 import {
   auth, fetchAdminContext, firebaseReady,
@@ -146,6 +146,10 @@ export default function App() {
   const [user,      setUser]      = useState(null);
   const [lang, setLangState] = useState(() => { let v = localStorage.getItem("kai_lang"); if (!v) { const bl = (navigator.language || navigator.userLanguage || 'es-CO').toLowerCase(); v = bl.startsWith('en') ? 'en' : 'es-CO'; localStorage.setItem("kai_lang", v); } document.documentElement.lang = v.startsWith('en') ? 'en' : 'es'; return v; });
   const t = getT(lang);
+  // The server answers (errors, messages) in this language too.
+  setApiLang(lang);
+  // A message in the app's language: L('Hola', 'Hello').
+  const L = (es, en) => (lang === 'en' ? en : es);
   const setLang = (next) => { const v = next === "en" ? "en" : "es-CO"; setLangState(v); localStorage.setItem("kai_lang", v); document.documentElement.lang = v.startsWith('en') ? 'en' : 'es'; if (user?.uid) api.put("/api/users/preference", { uid:user.uid, email:user.email, name:user.name, language:v }).catch(()=>{}); };
   const [authLoading, setAuthLoading] = useState(true);
   const [listings,  setListings]  = useState([]);
@@ -553,8 +557,8 @@ export default function App() {
       const reg = await refreshRegistration();
       if (reg?.status === 'approved') showToast(isEn ? '✅ You already had access as a co-owner.' : '✅ Ya tenías acceso como copropietario.');
       else if (!listingsToRegister.length) showToast(isEn ? '✅ Request sent. The main owner must approve it.' : '✅ Solicitud enviada. El propietario principal debe aprobarla.');
-      else showToast('✅ Registro enviado. Pendiente de aprobación.');
-    } catch(e) { showToast('Error al enviar registro: ' + (e.message || 'Revise los datos'), true); }
+      else showToast(L('✅ Registro enviado. Pendiente de aprobación.', '✅ Registration sent. Waiting for approval.'));
+    } catch(e) { showToast(L('Error al enviar el registro: ', 'Could not send the registration: ') + (e.message || L('Revisa los datos.', 'Check the details.')), true); }
     finally { setSyncing(false); }
   };
   // Withdraw (pending) or dismiss (declined) one of my co-owner requests.
@@ -643,15 +647,15 @@ export default function App() {
     finally { setSyncing(false); }
   };
   const reviewRegistrationAction = async (id, action) => {
-    const reason = action === 'decline' ? prompt('Motivo del rechazo:') : prompt('Nota opcional para aprobación:', 'Aprobado');
-    if (action === 'decline' && !reason) { showToast('Debe ingresar un motivo para rechazar.', true); return; }
+    const reason = action === 'decline' ? prompt(L('Motivo del rechazo:', 'Reason for declining:')) : prompt(L('Nota opcional para la aprobación:', 'Optional note for the approval:'), L('Aprobado', 'Approved'));
+    if (action === 'decline' && !reason) { showToast(L('Escribe un motivo para rechazar.', 'Write a reason to decline.'), true); return; }
     setSyncing(true);
     try {
       await api.post('/api/registrations/' + id + '/' + (action === 'approve' ? 'approve' : 'decline'), { reviewerUid:user.uid, reviewerEmail:user.email, reviewerName:user.name, reason:reason || '' });
       setPendingRegistrations(p => p.filter(r => r.id !== id));
       await loadAll(false);
       showToast(action === 'approve' ? '✅ Registro aprobado' : '🚫 Registro rechazado');
-    } catch(e) { showToast('Error al revisar registro: ' + (e.message || 'Revise Render/Supabase'), true); }
+    } catch(e) { showToast(L('Error al revisar el registro: ', 'Could not review the registration: ') + (e.message || ''), true); }
     finally { setSyncing(false); }
   };
 
@@ -666,7 +670,7 @@ export default function App() {
       setLoginOpen(false);
     } catch(e) {
       setAuthLoading(false);
-      if (e.code !== "auth/popup-closed-by-user") showToast("Error al iniciar sesión: " + e.message, true);
+      if (e.code !== "auth/popup-closed-by-user") showToast(L("Error al iniciar sesión: ", "Could not sign in: ") + e.message, true);
     }
   };
   const handleLoginCommunitySelect = (communityId, cfg) => {
@@ -690,7 +694,7 @@ export default function App() {
     if (auth) await signOutUser();
     try { localStorage.removeItem('kai_community'); localStorage.removeItem('kai_last_view'); } catch(e) {}
     setCommunityId('kai');
-    showToast("Sesión cerrada");
+    showToast(L("Sesión cerrada", "Signed out"));
   };
 
   const openCount    = incidents.filter(i=>i.status==="open").length;
@@ -780,31 +784,31 @@ export default function App() {
           : "📋 Unidad enviada — pendiente de aprobación. Recibirás un email cuando sea revisada.");
       } else {
         setListings(l => [...l, newL]);
-        setModal(null); showToast("✅ Apartamento registrado");
+        setModal(null); showToast(L("✅ Apartamento registrado", "✅ Apartment registered"));
       }
-    } catch(e) { console.error('Save listing error', e); showToast("Error al guardar: " + (e.message || 'Revise Supabase/Render'), true); } finally { setSyncing(false); }
+    } catch(e) { console.error('Save listing error', e); showToast(L("Error al guardar: ", "Could not save: ") + (e.message || ''), true); } finally { setSyncing(false); }
   };
 
   const editListing = async (id, ownerUid, data) => {
     const target = listings.find(x => x.id === id) || { ownerUid };
-    if (!ownsUnit(target, user) && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede editar", true); return; }
+    if (!ownsUnit(target, user) && !adminInfo.isGlobalAdmin) { showToast(L("Solo el propietario o un administrador global puede editar.", "Only the owner or a global admin can edit."), true); return; }
     setSyncing(true);
     try {
       const updated = await api.put(`/api/listings/${id}`, { ...data, ownerUid: user.uid, actorEmail: user.email });
       setListings(l => l.map(x => x.id === id ? updated : x));
-      setModal(null); showToast("✅ Actualizado");
-    } catch(e) { console.error('Update listing error', e); showToast("Error al actualizar: " + (e.message || 'Revise Supabase/Render'), true); } finally { setSyncing(false); }
+      setModal(null); showToast(L("✅ Actualizado", "✅ Updated"));
+    } catch(e) { console.error('Update listing error', e); showToast(L("Error al actualizar: ", "Could not update: ") + (e.message || ''), true); } finally { setSyncing(false); }
   };
 
   const deleteListing = async (l) => {
-    if (!isMainOwner(l, user) && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede eliminar", true); return; }
+    if (!isMainOwner(l, user) && !adminInfo.isGlobalAdmin) { showToast(L("Solo el propietario o un administrador global puede eliminar.", "Only the owner or a global admin can delete."), true); return; }
     setSyncing(true);
     try {
       await api.del(`/api/listings/${l.id}`, { ownerUid: user.uid, actorEmail: user.email });
       setListings(ls => ls.filter(x => x.id !== l.id));
       setIncidents(is => is.filter(x => x.aptId !== l.id));
-      showToast("🗑️ Eliminado");
-    } catch(e) { console.error('Delete error', e); showToast("Error al eliminar: " + (e.message || 'Revise Supabase/Render'), true); } finally { setSyncing(false); }
+      showToast(L("🗑️ Eliminado", "🗑️ Deleted"));
+    } catch(e) { console.error('Delete error', e); showToast(L("Error al eliminar: ", "Could not delete: ") + (e.message || ''), true); } finally { setSyncing(false); }
   };
 
   const addIncident = async (data) => {
@@ -857,7 +861,7 @@ export default function App() {
       const updated = await api.patch(`/api/incidents/${id}/resolve`, { actorUid:user.uid, actorEmail:user.email, actorName:user.name, resolutionComments:comments });
       setIncidents(i => i.map(x => x.id === id ? (updated?.id ? updated : {...x, status:'resolved', resolutionComments:comments, resolvedAt:new Date().toISOString(), resolvedBy:user.email}) : x));
       showToast(lang === 'en' ? '🛠️ Resolved' : '🛠️ Resuelto');
-    } catch(e) { console.error('Resolve incident error', e); showToast("Error: " + (e.message || 'Revise Supabase/Render'), true); } finally { setSyncing(false); }
+    } catch(e) { console.error('Resolve incident error', e); showToast("Error: " + (e.message || ''), true); } finally { setSyncing(false); }
   };
 
   const verifyIncident = async (id, payload) => {
@@ -865,8 +869,8 @@ export default function App() {
     try {
       const updated = await api.patch(`/api/incidents/${id}/verify`, { ownerUid:user.uid, guests:payload.guests || [], ownerComments:payload.ownerComments || '', ownerResolution:payload.ownerResolution || '' });
       setIncidents(i => i.map(x => x.id === id ? updated : x));
-      setModal(null); loadAll(false); showToast('✅ Incidente verificado');
-    } catch(e) { showToast('Error al verificar: ' + (e.message || 'Revise datos'), true); }
+      setModal(null); loadAll(false); showToast(L('✅ Incidente verificado', '✅ Incident verified'));
+    } catch(e) { showToast(L('Error al verificar: ', 'Could not verify: ') + (e.message || L('Revisa los datos.', 'Check the details.')), true); }
     finally { setSyncing(false); }
   };
 
@@ -885,8 +889,8 @@ export default function App() {
     try {
       await api.del(`/api/incidents/${id}`, { reporterUid: user.uid, actorEmail: user.email });
       setIncidents(i => i.filter(x => x.id !== id));
-      showToast("🗑️ Eliminado");
-    } catch(e) { console.error('Delete incident error', e); showToast("Error al eliminar: " + (e.message || 'Revise Supabase/Render'), true); } finally { setSyncing(false); }
+      showToast(L("🗑️ Eliminado", "🗑️ Deleted"));
+    } catch(e) { console.error('Delete incident error', e); showToast(L("Error al eliminar: ", "Could not delete: ") + (e.message || ''), true); } finally { setSyncing(false); }
   };
 
   const markNotificationRead = async (id) => {
@@ -894,7 +898,7 @@ export default function App() {
     try {
       const updated = await api.patch(`/api/notifications/${id}/read`, { ownerUid: user.uid });
       setNotifications(ns => ns.map(n => n.id === id ? updated : n));
-    } catch(e) { console.error('Notification read error', e); showToast("Error al marcar aviso", true); }
+    } catch(e) { console.error('Notification read error', e); showToast(L("Error al marcar el aviso", "Could not mark the alert"), true); }
   };
 
   const markAllNotificationsRead = async () => {
@@ -902,8 +906,8 @@ export default function App() {
     try {
       await api.patch('/api/notifications/read-all', { ownerUid: user.uid });
       setNotifications(ns => ns.map(n => ({ ...n, isRead: true })));
-      showToast("🔔 Avisos marcados como leídos");
-    } catch(e) { console.error('Notification read-all error', e); showToast("Error al marcar avisos", true); }
+      showToast(L("🔔 Avisos marcados como leídos", "🔔 Alerts marked as read"));
+    } catch(e) { console.error('Notification read-all error', e); showToast(L("Error al marcar los avisos", "Could not mark the alerts"), true); }
   };
 
   const saveAdminConfig = async (cfg) => {
@@ -913,8 +917,8 @@ export default function App() {
       const newConfig = r.config || {};
       setAdminInfo(a => ({...a, config: newConfig }));
       if (newConfig) setCustomLabels(newConfig);
-      showToast('✅ Configuración guardada');
-    } catch(e) { showToast('Error al guardar configuración: ' + (e.message || ''), true); }
+      showToast(L('✅ Configuración guardada', '✅ Settings saved'));
+    } catch(e) { showToast(L('Error al guardar la configuración: ', 'Could not save the settings: ') + (e.message || ''), true); }
     finally { setSyncing(false); }
   };
 

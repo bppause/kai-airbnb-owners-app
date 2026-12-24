@@ -32,10 +32,20 @@ export const getCommunityId = () => _communityId;
 // wrote to localStorage and others didn't).
 export const setCommunityId = (id) => { _communityId = id; };
 
+// The language the server answers in (its errors and messages): the
+// app's language, or a page's own (the cleaning-service pages have
+// theirs). Sent as X-App-Lang on every request; see server/core/messages.js.
+let _lang = null;
+export const setApiLang = (lang) => { _lang = lang === 'en' ? 'en' : 'es-CO'; };
+const currentLang = () => {
+  if (_lang) return _lang;
+  try { return localStorage.getItem('kai_lang') === 'en' ? 'en' : 'es-CO'; } catch (e) { return 'es-CO'; }
+};
+
 const fetchT = (url, opts={}, ms=35000) => {
   const ctrl = new AbortController();
   const id = setTimeout(() => ctrl.abort(), ms);
-  const headers = { ...(opts.headers||{}), 'X-Community-Id': _communityId };
+  const headers = { ...(opts.headers||{}), 'X-Community-Id': _communityId, 'X-App-Lang': currentLang() };
   return fetch(url, { ...opts, headers, signal: ctrl.signal }).finally(() => clearTimeout(id));
 };
 
