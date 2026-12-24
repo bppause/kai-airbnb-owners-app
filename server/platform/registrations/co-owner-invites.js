@@ -155,14 +155,24 @@ module.exports = function createCoOwnerInvites(deps) {
     if (st === 'declined') return res.status(409).json({ error: 'Esta persona no aceptó. Puede aceptar desde la app cuando quiera; si quieres que lo reconsidere, escríbele.' });
     const last = Date.parse(list[at].invitedAt || '') || 0;
     if (Date.now() - last < RESEND_GAP_MS) return res.status(429).json({ error: 'Ya se envió hace poco. Espera unos minutos antes de reenviarla.' });
+    if (!sendCoOwnerInviteEmail) return res.status(503).json({ error: 'El correo no está configurado en el servidor.' });
+    // Send first; only a sent email counts for the 10-minute wait, so a
+    // failed attempt can be retried at once.
+    let r;
+    try { r = await sendCoOwnerInviteEmail({ listing, emails: [email], appUrl: publicAppUrl(req), reminder: true }); }
+    catch (e) { r = { sent: false, reason: e?.message || String(e) }; }
+    if (!r || !r.sent) {
+      const why = (r && (r.reason || (r.results || []).map(x => x && x.reason).filter(Boolean)[0])) || '';
+      warn(`Co-owner invite resend to ${email} failed: ${why || 'unknown'}`);
+      return res.status(502).json({ error: 'No se pudo enviar el correo' + (why ? `: ${why}` : '. Intenta más tarde.') });
+    }
     const now = new Date().toISOString();
-    const next = list.map((c, i) => (i === at ? { ...c, invitedAt: now } : c));
+    // Re-read so a concurrent edit isn't overwritten; just stamp invitedAt.
+    const { data: fresh } = await supabase.from('listings').select('co_owners').eq('id', listing.id).maybeSingle();
+    const cur = coOwnersOf(fresh || listing);
+    const next = cur.map(c => (c && normEmail(c.email) === email ? { ...c, invitedAt: now } : c));
     const { error: uErr } = await supabase.from('listings').update({ co_owners: next }).eq('id', listing.id);
-    if (uErr) return sendSupabaseError(res, uErr);
-    listing.co_owners = next;
-    if (!sendCoOwnerInviteEmail) return res.status(503).json({ error: 'El correo no está configurado.' });
-    const r = await sendCoOwnerInviteEmail({ listing, emails: [email], appUrl: publicAppUrl(req), reminder: true });
-    if (!r || !r.sent) return res.status(502).json({ error: 'No se pudo enviar el correo. Intenta más tarde.' });
+    if (uErr) warn('Co-owner invitedAt save failed: ' + (uErr.message || uErr));
     try { await auditEvent({ listingId: listing.id, actorUid: ownerUid, actorName: listing.owner || '', action: 'co_owner_invite_resent', after: { email } }); } catch (_e) { /* best-effort */ }
     res.json({ ok: true, invitedAt: now });
   });

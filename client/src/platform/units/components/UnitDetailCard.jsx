@@ -27,9 +27,13 @@ import {
 import { INCIDENT_TYPES, GUEST_CATEGORIES } from "../../../modules/incidents/constants";
 import UserContact from "../../../core/contacts";
 import { IconEmail, IconWhatsApp } from "../../../core/ui/Icons";
-import { ownsUnit } from "../ownership";
+import { ownsUnit, coOwnerStatus } from "../ownership";
+import CoOwnerResendButton from "./CoOwnerResendButton";
 
-export default function UnitDetailCard({ l, incidents, canEdit=false, canDelete=false, onEdit, onDelete, onReport,
+// `onResendInvite(email)` (main owner only): each co-owner shows whether
+// they accepted, and one who hasn't answered gets a resend button here,
+// without opening the edit form.
+export default function UnitDetailCard({ l, incidents, canEdit=false, canDelete=false, onEdit, onDelete, onReport, onResendInvite=null,
   user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false,
   onVerify, onResolve, onAddResolution,
   defaultStep='info', defaultIncidentId=null }) {
@@ -128,13 +132,20 @@ export default function UnitDetailCard({ l, incidents, canEdit=false, canDelete=
           const coWa=normalizePhoneForWhatsApp(co.whatsapp);
           return (
             <div key={i} className="adp-party">
-              <div className="adp-party-lbl">👤 {isEn?`Co-owner ${i+1}`:`Copropietario ${i+1}`}</div>
+              <div className="adp-party-lbl">👤 {isEn?`Co-owner ${i+1}`:`Copropietario ${i+1}`}
+                {co.email&&(()=>{ const st=coOwnerStatus(co); return st==='accepted'
+                  ? <span className="co-st co-st-accepted"> · ✓ {isEn?'accepted':'aceptó'}</span>
+                  : st==='declined'
+                    ? <span className="co-st co-st-declined"> · 🚫 {isEn?'declined':'no aceptó'}</span>
+                    : <span className="co-st co-st-invited"> · ⏳ {isEn?'invited, no answer yet':'invitado, sin respuesta'}</span>; })()}
+              </div>
               <div className="adp-party-row">
                 <UserContact name={coName} email="" whatsapp={co.whatsapp} apartments={[]} {...contactProps}/>
                 <div className="adp-party-cbtns">
                   {coWa&&<a href={`https://wa.me/${coWa}`} className="ac-cbtn ac-cbtn-wa" target="_blank" rel="noreferrer"><IconWhatsApp/></a>}
                 </div>
               </div>
+              {co.email&&onResendInvite&&coOwnerStatus(co)==='invited'&&l.status!=='pending'&&<div className="udc-co-resend"><span className="cor-meta">{co.email}</span> <CoOwnerResendButton email={String(co.email).trim().toLowerCase()} onResend={onResendInvite} lang={lang}/></div>}
             </div>
           );
         })}

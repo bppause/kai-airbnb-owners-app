@@ -21,6 +21,7 @@ import CoOwnerAsk, { askableConflict } from "./CoOwnerAsk";
 import Overlay from "../../../core/ui/Overlay";
 import Tip from "../../../core/ui/Tip";
 import { isCoOwnerOf, coOwnerStatus } from "../ownership";
+import CoOwnerResendButton from "./CoOwnerResendButton";
 
 const EMPTY_CO_OWNER = { firstName:'', middleName:'', lastName:'', whatsapp:'', email:'' };
 
@@ -169,7 +170,7 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
                       if(st==='invited') return <span className="help-msg co-st co-st-invited">{pendingUnit
                         ?(isEn?'⏳ Invited: the email goes out when an admin approves the unit.':'⏳ Invitado: el correo sale cuando un administrador apruebe la unidad.')
                         :(isEn?'⏳ Invited, no answer yet: no access until they accept.':'⏳ Invitado, sin respuesta: no tiene acceso hasta que acepte.')}
-                        {!pendingUnit&&onResendInvite&&!coOwnerEditing&&<> <button type="button" className="bsm co-resend" onClick={()=>onResendInvite(em)}>📨 {isEn?'Resend invitation':'Reenviar invitación'}</button></>}</span>;
+                        {!pendingUnit&&onResendInvite&&!coOwnerEditing&&<> <CoOwnerResendButton email={em} onResend={onResendInvite} lang={lang}/></>}</span>;
                       return <span className="help-msg">{isEn?'They will get an invitation by email to accept or decline.':'Recibirá una invitación por correo para aceptar o rechazar.'}</span>;
                     })()}
               </div>

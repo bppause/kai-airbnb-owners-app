@@ -62,8 +62,11 @@ declined, or left.
 ### The owner resends a pending invitation
 
 Mis Unidades lists **"⏳ Copropietarios que aún no aceptan"** with
-**📨 Reenviar invitación**; the unit form (✏️) shows each co-owner's
-status and the same button. `POST /registrations/co-owner-invites/:listingId/resend`
+**📨 Reenviar invitación**; the unit's card (tap the unit — no need to
+edit it) and the unit form (✏️) show each co-owner's status and the same
+button. The result shows right beside the button ("✓ Enviada a … a las
+…", or why it wasn't sent). Only an email that actually went out starts
+the 10-minute wait, so a failed attempt can be retried at once. `POST /registrations/co-owner-invites/:listingId/resend`
 — main owner only, approved units, `invited` entries only (someone who
 declined can accept from the app; the owner can write to them), at most
 once every 10 minutes per person (`invitedAt`). The email is marked
