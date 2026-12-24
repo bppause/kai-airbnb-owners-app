@@ -55,6 +55,7 @@ These do not belong to any single module. They are the platform contract.
 ### Identity, auth, and roles
 
 - `[live]` As any user, I want to sign in with my Google account so that I do not need to remember a separate password.
+- `[live]` As a unit owner, I want to add my co-owners by their Google email so that they can sign in and manage the unit with me (everything but deleting it or changing co-owners) and get the same alerts. See `CO_OWNERS.md`.
 - `[concept]` As a global admin, I want to grant the `operator` role to a specific user so that they can access the operator portal.
 - `[concept]` As a global admin, I want to grant per-community delegate-admin permissions so that day-to-day work can be distributed.
 - `[idea]` As a guard / vendor / resident without a Gmail account, I want to sign in via magic-link, phone OTP, or shared kiosk so that I can use the surface intended for me.

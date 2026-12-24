@@ -149,7 +149,7 @@ const { findApartmentConflict, validateApartmentUniqueness } =
 // Each module/area owns its event-specific senders. They share a deps bundle
 // because all of them call the same generic primitives + role lookups.
 const senderDeps = {
-  sendSplitEmail, sendTemplatedEmail,
+  sendSplitEmail, sendTemplatedEmail, sendSpanishEmail,
   getEmailNotificationConfig, getCommunity,
   getReporterEmail, getReporterName,
   getCommunityAdminEmails, getCommunityEscalationEmails,
@@ -161,7 +161,7 @@ const {
   sendIncidentResolutionAddedEmail, sendIncidentResolvedEmail,
   sendGeneralIncidentSlaEmail,
 } = require('./modules/incidents/email-senders')(senderDeps);
-const { sendListingChangeEmail } =
+const { sendListingChangeEmail, sendCoOwnerInviteEmail } =
   require('./platform/units/email-senders')(senderDeps);
 const {
   sendRegistrationSubmittedEmail, sendRegistrationStatusEmail, sendRegistrationReviewerEmail,
@@ -215,7 +215,7 @@ const registrationsRouter = registrationsModule.createRouter({
   normalizeLanguage, normalizeRecipients,
   getCommunity, publicAppUrl, auditEvent,
   sendRegistrationStatusEmail, sendRegistrationSubmittedEmail, sendRegistrationReviewerEmail,
-  sendTemplatedEmail, getEmailNotificationConfig,
+  sendTemplatedEmail, getEmailNotificationConfig, sendCoOwnerInviteEmail,
   getGlobalAdminEmails, getDelegateAdminsWithPermission, getCommunityAdminEmails,
   canManageRegistrations, getUserRole,
 });
@@ -233,7 +233,7 @@ const unitsRouter = unitsModule.createRouter({
   listingFromDb, listingToDb, notificationToDb, registrationFromListingRows,
   isThreeDigitApt, isValidEmail, isValidOptionalUrl, parseCoOwners,
   findApartmentConflict, validateApartmentUniqueness,
-  getCommunity, auditEvent, auditLog, publicAppUrl, sendListingChangeEmail,
+  getCommunity, auditEvent, auditLog, publicAppUrl, sendListingChangeEmail, sendCoOwnerInviteEmail,
   sendRegistrationSubmittedEmail, sendRegistrationReviewerEmail,
   sendTemplatedEmail, getEmailNotificationConfig, normalizeRecipients,
   getGlobalAdminEmails, getDelegateAdminsWithPermission, getCommunityAdminEmails,

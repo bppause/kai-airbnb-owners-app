@@ -81,6 +81,7 @@ import PendingApprovalsView from "./platform/registrations/views/PendingApproval
 
 // ── Platform: units (listings) ───────────────────────────────────────────────
 import ListingModal from "./platform/units/components/ListingModal";
+import { ownsUnit, isMainOwner } from "./platform/units/ownership";
 import UnitDetailCard from "./platform/units/components/UnitDetailCard";
 import UnitPlate from "./platform/units/components/UnitPlate";
 import ListingsView from "./platform/units/views/ListingsView";
@@ -455,7 +456,7 @@ export default function App() {
           localStorage.setItem('kai_lang', pref);
         }
         // Chain registration check so it always uses the confirmed communityId
-        return api.get('/api/registrations/status?uid=' + encodeURIComponent(user.uid));
+        return api.get('/api/registrations/status?uid=' + encodeURIComponent(user.uid) + '&email=' + encodeURIComponent(user.email || ''));
       })
       .then(r => { if (r !== undefined) setRegistration(r || {status:'none'}); })
       .catch(e => {
@@ -502,7 +503,7 @@ export default function App() {
       const adminData = info || {role:'user', isGlobalAdmin:false, canManageRegistrations:false, config:{}};
       setAdminInfo(adminData);
       if (adminData.config) setCustomLabels(adminData.config);
-      const reg = await api.get('/api/registrations/status?uid=' + encodeURIComponent(user.uid));
+      const reg = await api.get('/api/registrations/status?uid=' + encodeURIComponent(user.uid) + '&email=' + encodeURIComponent(user.email || ''));
       setRegistration(reg || {status:'none'});
       // Explicitly reload listings/incidents for the new community.
       // loadAll's useCallback only re-fires when canManageRegistrations changes,
@@ -578,7 +579,8 @@ export default function App() {
   };
 
   const openCount    = incidents.filter(i=>i.status==="open").length;
-  const myListings   = user ? listings.filter(l=>l.ownerUid===user.uid) : [];
+  // Units this person owns or co-owns (platform/units/ownership.js).
+  const myListings   = user ? listings.filter(l=>ownsUnit(l, user)) : [];
   const contactDirectory = buildContactDirectory(listings);
   const contactProps = { directory:contactDirectory, showToast, lang, onEmail:(contact)=>setModal({type:'sendUserEmail', data:contact}) };
   const sendUserEmail = async ({ to, toName, subject, message }) => {
@@ -667,7 +669,8 @@ export default function App() {
   };
 
   const editListing = async (id, ownerUid, data) => {
-    if (ownerUid !== user?.uid && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede editar", true); return; }
+    const target = listings.find(x => x.id === id) || { ownerUid };
+    if (!ownsUnit(target, user) && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede editar", true); return; }
     setSyncing(true);
     try {
       const updated = await api.put(`/api/listings/${id}`, { ...data, ownerUid: user.uid, actorEmail: user.email });
@@ -677,7 +680,7 @@ export default function App() {
   };
 
   const deleteListing = async (l) => {
-    if (l.ownerUid !== user?.uid && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede eliminar", true); return; }
+    if (!isMainOwner(l, user) && !adminInfo.isGlobalAdmin) { showToast("Solo el propietario o administrador global puede eliminar", true); return; }
     setSyncing(true);
     try {
       await api.del(`/api/listings/${l.id}`, { ownerUid: user.uid, actorEmail: user.email });
@@ -1043,7 +1046,7 @@ export default function App() {
               key={udl.id}
               l={udl}
               incidents={incidents}
-              canEdit={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
+              canEdit={ownsUnit(udl,user)||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
               canDelete={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canDeleteGlobalListings}
               onEdit={()=>{setUnitDetailOverlay(null);setModal({type:'editListing',data:udl});}}
               onDelete={()=>{setUnitDetailOverlay(null);deleteListing(udl);}}
@@ -1071,7 +1074,7 @@ export default function App() {
               key={`${udl.id}-${inc.id}`}
               l={udl}
               incidents={incidents}
-              canEdit={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
+              canEdit={ownsUnit(udl,user)||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
               canDelete={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canDeleteGlobalListings}
               onEdit={()=>{setIncidentDetailOverlay(null);setModal({type:'editListing',data:udl});}}
               onDelete={()=>{setIncidentDetailOverlay(null);deleteListing(udl);}}

@@ -18,6 +18,7 @@ import { slaResInfo, fmtDate } from "../../../core/utils";
 import { Empty } from "../../../core/ui/EmptyState";
 import IRow from "../../../modules/incidents/components/IRow";
 import DashboardFocus from "../components/DashboardFocus";
+import { ownsUnit } from "../../units/ownership";
 
 export default function Dashboard({ listings, incidents, user, contactProps={}, setView, onReport, showBlacklist=false,
   effectiveIsGlobalAdmin=false, effectiveRole='user', delegatePerms={},
@@ -31,7 +32,7 @@ export default function Dashboard({ listings, incidents, user, contactProps={}, 
   const resolved   = incidents.filter(i=>i.status==="resolved");
   const pendingRes = incidents.filter(i=>i.status==="verified"&&!String(i.ownerResolution||'').trim());
   const recent     = [...incidents].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,5);
-  const myListings = user ? listings.filter(l=>l.ownerUid===user.uid) : [];
+  const myListings = user ? listings.filter(l=>ownsUnit(l,user)) : [];
   const myOpen     = incidents.filter(i=>myListings.some(l=>l.id===i.aptId)&&i.status==="open");
   const generalOpen = incidents.filter(i=>i.isGeneral&&i.status!=='resolved');
   const dashRole   = effectiveIsGlobalAdmin ? 'global' : effectiveRole==='delegate_admin' ? 'delegate' : 'standard';

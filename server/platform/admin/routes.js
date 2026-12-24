@@ -169,9 +169,10 @@ module.exports = function createAdminRouter(deps) {
     if (!(await isGlobalAdmin(uid, email))) return res.status(403).json({ error:'Solo un administrador global puede ver usuarios.' });
     const { data: rows, error } = await supabase.from('app_users').select('*').order('email', { ascending:true });
     if (error) return sendSupabaseError(res, error);
-    const { data: approvedListings, error: lerr } = await supabase.from('listings').select('owner_uid,community_id').eq('status','approved');
+    const { data: approvedListings, error: lerr } = await supabase.from('listings').select('owner_uid,community_id,co_owners').eq('status','approved');
     if (lerr) return sendSupabaseError(res, lerr);
-    const approved = new Set((approvedListings || []).map(x => x.owner_uid).filter(Boolean));
+    // Owners and registered co-owners of approved units are members.
+    const approved = new Set((approvedListings || []).flatMap(x => [x.owner_uid, ...(Array.isArray(x.co_owners) ? x.co_owners.map(c => c && c.uid) : [])]).filter(Boolean));
     const communityByUid = {};
     (approvedListings||[]).forEach(l => { if(l.owner_uid && l.community_id) { if(!communityByUid[l.owner_uid]) communityByUid[l.owner_uid]=[]; if(!communityByUid[l.owner_uid].includes(l.community_id)) communityByUid[l.owner_uid].push(l.community_id); } });
     const globalEmails = getGlobalAdminEmails();
