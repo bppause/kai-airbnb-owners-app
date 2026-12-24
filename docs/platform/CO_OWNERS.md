@@ -84,6 +84,25 @@ Co-owners get the same alerts as the owner:
 - **In-app** — each owner alert is also written for every *linked*
   co-owner (`withCoOwnerCopies`), so it starts after their first sign-in.
 
+## The co-owner emails
+
+All in `server/platform/units/co-owner-emails.js`, Spanish then English.
+Each has a subject that starts with the state or the action, one line on
+what happened, a highlighted **"👉 Qué debes hacer / What you need to
+do"** box with numbered steps, the details (apartment, who, the email to
+sign in with, when) and one button.
+
+| When | To | Subject starts with | What they must do |
+|---|---|---|---|
+| The owner adds a co-owner's email (approved unit) | each co-owner, one email each | "Te agregaron como copropietario del Apto X — entra con Google" | Sign in with Google using *that* email |
+| Someone asks to be a co-owner | the main owner only | "Acción requerida: {nombre} pide ser copropietario del Apto X — apruébalo o recházalo" | Mis Unidades → Aprobar / Rechazar |
+| Same moment | the person who asked | "Solicitud enviada: copropietario del Apto X — esperando al propietario" | Nothing for now (they can withdraw it) |
+| The owner approves | the person who asked | "Aprobado: ya eres copropietario del Apto X — entra con Google" | Sign in with Google using that email |
+| The owner declines | the person who asked | "No aprobada: tu solicitud de copropietario del Apto X" | Talk to the owner, register their own unit, or ask again |
+
+Buttons open the app on Mis Unidades (`/?view=my`). The person who asked
+only ever sees the owner's short name ("Brian O.").
+
 ## Removing or changing a co-owner
 
 Removing the entry, or changing its email, removes the access: the `uid`

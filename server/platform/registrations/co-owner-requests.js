@@ -50,7 +50,7 @@ module.exports = function createCoOwnerRequests(deps) {
   const {
     supabase, requireSupabaseEnv, sendSupabaseError, getCommunityId, isValidEmail,
     notificationToDb, publicAppUrl, auditEvent,
-    sendCoOwnerRequestEmail, sendCoOwnerDecisionEmail,
+    sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail,
   } = deps;
   const router = express.Router();
   const tableMissing = (res) => res.status(503).json({ error: 'Co-owner requests need the latest database update: run supabase/schema.sql in the Supabase SQL Editor.' });
@@ -125,13 +125,18 @@ module.exports = function createCoOwnerRequests(deps) {
       const who = [row.first_name, row.last_name].filter(Boolean).join(' ');
       await notify({
         id: 'not_' + uuidv4().slice(0, 8), communityId, ownerUid: listing.owner_uid, listingId: listing.id, incidentId: null,
-        title: `👥 Solicitud de copropietario — Apto ${listing.apt}`,
-        message: `${who} (${email}) pide acceso como copropietario. Apruébalo o recházalo en Mis Unidades. / Co-owner request: approve or decline it under My Units.`,
+        title: `👥 Acción requerida: ${who} pide ser copropietario del Apto ${listing.apt}`,
+        message: `${who} (${email}) pide acceso como copropietario. Apruébalo o recházalo en Mis Unidades → "Solicitudes de copropietario". / Action required: approve or decline under My Units.`,
         isRead: false, emailSent: false, emailError: '', createdAt: now, kind: 'co_owner_request',
       });
       if (sendCoOwnerRequestEmail) {
         const r = await sendCoOwnerRequestEmail({ listing, request: row, appUrl: publicAppUrl(req) });
         if (r && r.sent === false && r.reason) warn('Co-owner request email failed: ' + r.reason);
+      }
+      // And to them: sent, nothing to do but wait.
+      if (sendCoOwnerRequestReceivedEmail) {
+        const r = await sendCoOwnerRequestReceivedEmail({ listing, request: row, appUrl: publicAppUrl(req) });
+        if (r && r.sent === false && r.reason) warn('Co-owner request-sent email failed: ' + r.reason);
       }
     });
   });
