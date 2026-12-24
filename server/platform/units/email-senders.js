@@ -64,5 +64,62 @@ module.exports = function createUnitsSenders(deps) {
     }
   };
 
-  return { sendListingChangeEmail, sendCoOwnerInviteEmail };
+  // Shared shell for the co-owner request emails: Spanish, then English,
+  // with an "Abrir la app / Open the app" button.
+  const coOwnerMail = async ({ to, subject, es, en, appUrl, button = 'Abrir la app / Open the app' }) => {
+    try {
+      const rcpt = normalizeRecipients(to);
+      if (!rcpt.length || !sendSpanishEmail) return { sent:false, skipped:true };
+      const url = appUrl || '';
+      const text = [...es, '', ...en, '', url].join('\n');
+      const btn = url ? `<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 14px;border-radius:8px;background:#0b5f3a;color:#ffffff;text-decoration:none;font-weight:bold">${escapeHtml(button)}</a></p>` : '';
+      const html = es.map(l => `<p>${escapeHtml(l)}</p>`).join('') + btn + '<hr>' + en.map(l => `<p>${escapeHtml(l)}</p>`).join('');
+      return await sendSpanishEmail({ to: rcpt, subject, text, html });
+    } catch (e) {
+      return { sent:false, reason: e?.message || String(e) };
+    }
+  };
+
+  // To the unit's main owner: someone asks to be a co-owner. Only the
+  // main owner approves, so co-owners don't get this one.
+  const sendCoOwnerRequestEmail = async ({ listing, request, appUrl }) => {
+    const apt = listing.apt || '';
+    const who = [request.first_name, request.last_name].filter(Boolean).join(' ') || request.requester_email;
+    const contact = [request.requester_email, request.whatsapp].filter(Boolean).join(' · ');
+    return coOwnerMail({
+      to: [listing.user_email || listing.email],
+      subject: `Solicitud de copropietario · Apto ${apt} / Co-owner request`,
+      es: [
+        `${who} (${contact}) pide acceso como copropietario del Apto ${apt}.`,
+        'Si es copropietario, apruébalo en "Mis Unidades": podrá administrar la unidad contigo (menos eliminarla o cambiar los copropietarios) y recibirá las mismas alertas. Si no lo conoces, recházalo.',
+      ],
+      en: [
+        `${who} (${contact}) asks for access as a co-owner of Apt ${apt}.`,
+        'If they co-own it, approve them under "My Units": they will manage the unit with you (except deleting it or changing co-owners) and get the same alerts. If you don\'t know them, decline.',
+      ],
+      appUrl: appUrl ? appUrl.replace(/\/$/, '') + '/?view=my' : '',
+      button: 'Revisar la solicitud / Review the request',
+    });
+  };
+
+  // To the person who asked: the owner approved or declined.
+  const sendCoOwnerDecisionEmail = async ({ listing, request, approved, appUrl }) => {
+    const apt = listing.apt || '';
+    const reason = String(request.reason || '').trim();
+    return coOwnerMail({
+      to: [request.requester_email],
+      subject: approved
+        ? `Aprobado: copropietario del Apto ${apt} / Approved: co-owner of Apt ${apt}`
+        : `Solicitud de copropietario no aprobada · Apto ${apt} / Co-owner request declined`,
+      es: approved
+        ? [`El propietario del Apto ${apt} aprobó tu solicitud. Entra con tu cuenta de Google para ver la unidad en "Mis Unidades".`]
+        : [`El propietario del Apto ${apt} no aprobó tu solicitud de copropietario.`, ...(reason ? [`Motivo: ${reason}`] : [])],
+      en: approved
+        ? [`The owner of Apt ${apt} approved your request. Sign in with your Google account to see the unit under "My Units".`]
+        : [`The owner of Apt ${apt} did not approve your co-owner request.`, ...(reason ? [`Reason: ${reason}`] : [])],
+      appUrl,
+    });
+  };
+
+  return { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerDecisionEmail };
 };
