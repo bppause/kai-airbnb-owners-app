@@ -185,6 +185,7 @@ const T = [
   ['Uno de los artículos ya no existe. Recarga e intenta de nuevo.', 'One of the items no longer exists. Reload and try again.'],
   ['Solo se puede deshacer una nota respondida en esta visita.', 'Only a note answered during this visit can be undone.'],
   ['Solo el propietario de esta unidad puede administrar su inventario.', 'Only the owner of this unit can manage its inventory.'],
+  ['Solo el propietario de la unidad o un copropietario que aceptó puede administrar su inventario. ¿Te invitaron? Primero acepta la invitación en Mis Unidades.', 'Only the unit\'s owner or a co-owner who accepted can manage its inventory. Invited? Accept the invitation in My Units first.'],
   ['Persona no encontrada.', 'Person not found.'],
   ['Los enlaces personales necesitan la última actualización de la base de datos: ejecuta supabase/unit_inventory.sql en el SQL Editor de Supabase.', 'Personal links need the latest database update: run supabase/unit_inventory.sql in the Supabase SQL Editor.'],
   ['Foto no encontrada.', 'Photo not found.'],

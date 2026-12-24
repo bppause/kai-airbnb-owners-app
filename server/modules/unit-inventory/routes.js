@@ -459,7 +459,9 @@ module.exports = function createUnitInventoryRouter(deps) {
     if (error) { sendSupabaseError(res, error); return null; }
     if (!data) { res.status(404).json({ error: 'Unit not found.' }); return null; }
     if (!isUnitOwner(data, ownerUid)) {
-      res.status(403).json({ error: 'Only the owner of this unit can manage its inventory.' });
+      // Main owner or an accepted co-owner (isUnitOwner); someone still
+      // invited is told how to get in.
+      res.status(403).json({ error: 'Only the unit\'s owner or a co-owner who accepted can manage its inventory. Invited? Accept the invitation in My Units first.' });
       return null;
     }
     return data;
