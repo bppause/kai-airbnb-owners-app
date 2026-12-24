@@ -617,14 +617,15 @@ export default function App() {
     finally { setSyncing(false); }
   };
   // The main owner emails a pending invitation again.
+  // Resolves when sent; throws with the reason otherwise (the button shows
+  // it beside itself, the toast repeats it).
   const resendCoOwnerInvite = async (l, email) => {
     const isEn = lang === 'en';
-    setSyncing(true);
     try {
-      await api.post('/api/registrations/co-owner-invites/' + encodeURIComponent(l.id) + '/resend', { ownerUid: user.uid, email });
+      const r = await api.post('/api/registrations/co-owner-invites/' + encodeURIComponent(l.id) + '/resend', { ownerUid: user.uid, email });
       showToast(isEn ? `📨 Invitation sent again to ${email}.` : `📨 Invitación reenviada a ${email}.`);
-    } catch(e) { showToast(e.message || 'Error', true); }
-    finally { setSyncing(false); }
+      return r;
+    } catch(e) { showToast(e.message || 'Error', true); throw e; }
   };
   // From "Add unit": the number belongs to someone else's unit → ask them.
   const addAsCoOwner = async (apt) => {
@@ -1165,6 +1166,7 @@ export default function App() {
               canEdit={ownsUnit(udl,user)||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
               canDelete={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canDeleteGlobalListings}
               onEdit={()=>{setUnitDetailOverlay(null);setModal({type:'editListing',data:udl});}}
+              onResendInvite={isMainOwner(udl,user)?(email=>resendCoOwnerInvite(udl,email)):null}
               onDelete={()=>{setUnitDetailOverlay(null);deleteListing(udl);}}
               onReport={()=>{setUnitDetailOverlay(null);if(!user){login();return;}setModal({type:'incident',data:{aptId:udl.id}});}}
               user={user}
@@ -1193,6 +1195,7 @@ export default function App() {
               canEdit={ownsUnit(udl,user)||effectiveIsGlobalAdmin||delegatePerms.canUpdateGlobalListings}
               canDelete={user?.uid===udl.ownerUid||effectiveIsGlobalAdmin||delegatePerms.canDeleteGlobalListings}
               onEdit={()=>{setIncidentDetailOverlay(null);setModal({type:'editListing',data:udl});}}
+              onResendInvite={isMainOwner(udl,user)?(email=>resendCoOwnerInvite(udl,email)):null}
               onDelete={()=>{setIncidentDetailOverlay(null);deleteListing(udl);}}
               onReport={()=>{setIncidentDetailOverlay(null);if(!user){login();return;}setModal({type:'incident',data:{aptId:udl.id}});}}
               user={user}

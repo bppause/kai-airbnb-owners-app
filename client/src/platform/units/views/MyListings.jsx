@@ -20,6 +20,7 @@ import AptContactPopup from "../components/AptContactPopup";
 import UnitDetailCard from "../components/UnitDetailCard";
 import { isCoOwnerOf, isMainOwner, coOwnerStatus } from "../ownership";
 import CoOwnerInvites from "../components/CoOwnerInvites";
+import CoOwnerResendButton from "../components/CoOwnerResendButton";
 import CoOwnerRequests from "../components/CoOwnerRequests";
 
 export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{}, onCoOwnerCancel=()=>{}, coOwnerInvites=[], onCoOwnerAnswer=()=>{}, onCoOwnerLeave=null, onCoOwnerResend=null, listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
@@ -69,7 +70,7 @@ export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{
               <div key={l.id+c.email} className="cor-row">
                 <div className="cor-who"><strong>{[c.firstName,c.lastName].filter(Boolean).join(' ')||c.email}</strong> · {aptDisplay(l.apt,lang)}
                   <div className="cor-meta">{c.email} · {isEn?'No access until they accept the invitation.':'Sin acceso hasta que acepte la invitación.'}</div></div>
-                {onCoOwnerResend&&<div className="cor-acts"><button type="button" className="bsm co-resend" onClick={()=>onCoOwnerResend(l,c.email)}>📨 {isEn?'Resend invitation':'Reenviar invitación'}</button></div>}
+                {onCoOwnerResend&&<div className="cor-acts"><CoOwnerResendButton email={String(c.email).trim().toLowerCase()} onResend={em=>onCoOwnerResend(l,em)} lang={lang}/></div>}
               </div>
             ))}
           </div>
@@ -198,6 +199,7 @@ export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{
                         canEdit
                         canDelete={!coOwned}
                         onEdit={()=>onEdit(l)}
+                        onResendInvite={onCoOwnerResend&&isMainOwner(l,user)?(em=>onCoOwnerResend(l,em)):null}
                         onDelete={()=>onDelete(l)}
                         onReport={()=>onReport(l)}
                         user={user}
