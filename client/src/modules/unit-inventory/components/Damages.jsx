@@ -210,7 +210,7 @@ export function DamageForm({ lang, areas, preset, presetDescription, openDamages
         <div className="uinv-field">{T('damageWhichItem')}
           {found ? (
             <div className="uinv-dmg-picked">
-              {loadFirst && <ItemThumb lang={lang} item={found.it} load={loadFirst} still small />}
+              {loadFirst && <ItemThumb lang={lang} item={found.it} load={loadFirst} small />}
               <span className="uinv-dmg-hit-text">
                 <strong>{primaryText(lang, found.it.nameEn, found.it.nameEs)}</strong>
                 <span className="uinv-meta">{found.area.label}</span>

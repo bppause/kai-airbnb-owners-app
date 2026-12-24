@@ -133,8 +133,17 @@ unnoticed.
   before the item exists, and the edit form shows the item's photos to
   add or delete there. The first photo added is the item's primary
   photo: every card shows it as a 96px thumbnail under the name, even
-  folded on a phone, and a tap opens it full screen — so whoever counts
-  sees what the item looks like at a glance. Thumbnails are fetched one
+  folded on a phone, and a tap opens it in the photo viewer — so whoever
+  counts sees what the item looks like at a glance. When the item has
+  more than one photo the thumbnail carries a "📷 n" badge and the viewer
+  holds all of them.
+  **The photo viewer** (`Lightbox`, `components/Photos.jsx`) is used for
+  every inventory photo (example photos, checkout photos, damage photos,
+  working-check photos): the photo as large as the screen allows over
+  everything, the item's name and "2 de 3" under it, ‹ › buttons, the
+  arrow keys or a swipe to go through them, and ✕, Escape or a tap
+  beside the photo to close it (Escape closes only the photo, not the
+  inventory behind it). Thumbnails are fetched one
   photo at a time (`…/photos?first=1`) as cards come near the screen,
   not for the whole list up front. "📷 Fotos de ejemplo (n)" opens them
   all — for the owner always (to delete), for the cleaning service when
