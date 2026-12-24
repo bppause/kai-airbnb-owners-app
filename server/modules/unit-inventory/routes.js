@@ -323,10 +323,14 @@ const damageFromDb = (r, withPhotos = false) => ({
 
 // `cleaner` (optional): their row in unit_inventory_cleaners, for whether
 // they have registered. Never its token — that page is theirs alone.
+// The language the owner picked for a person: 'es' (default) or 'en'.
+const personLang = (v) => (String(v || '').toLowerCase().startsWith('en') ? 'en' : 'es');
+
 const personFromDb = (r, cleaner = null) => ({
   id: r.id,
   name: r.name || '',
   phone: r.phone || '',
+  lang: personLang(r.lang),
   token: r.token,
   enabled: !!r.enabled,
   lastSeenAt: r.last_seen_at || null,
@@ -1476,8 +1480,8 @@ module.exports = function createUnitInventoryRouter(deps) {
   });
 
   // POST /units/:listingId/people — body: { ownerUid, actorName, name,
-  // phone? }. Adds a person of the cleaning service with a link of their
-  // own. → { person }.
+  // phone, lang? ('es' default | 'en') }. Adds a person of the cleaning
+  // service with a link of their own. → { person }.
   router.post('/units/:listingId/people', async (req, res) => {
     if (!requireSupabaseEnv(res)) return;
     const { ownerUid, actorName } = req.body || {};
@@ -1492,6 +1496,9 @@ module.exports = function createUnitInventoryRouter(deps) {
     const row = {
       id: 'uip_' + uuidv4().slice(0, 12), listing_id: listing.id, community_id: listing.community_id || 'kai',
       name, phone: text(req.body?.phone, MAX_PHONE), token: newToken(), enabled: true, created_at: now, updated_at: now,
+      // Sent only when not the default, so adding still works on a
+      // database without the column (schema.sql not re-run).
+      ...(personLang(req.body?.lang) === 'en' ? { lang: 'en' } : {}),
     };
     // Their WhatsApp number (required: invitations and reminders go
     // there) makes them the same cleaner across units and owners.
@@ -1506,7 +1513,12 @@ module.exports = function createUnitInventoryRouter(deps) {
         row.cleaner_id = cleaner.id;
       }
     }
-    const { error } = await supabase.from('unit_inventory_people').insert(row);
+    let { error } = await supabase.from('unit_inventory_people').insert(row);
+    if (error && row.lang) {
+      // Most likely no `lang` column yet: add them in the default language.
+      delete row.lang;
+      ({ error } = await supabase.from('unit_inventory_people').insert(row));
+    }
     if (error) return sendSupabaseError(res, error);
     await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_add', actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', after: { name } });
     // An existing cleaner: say so, and whether they've registered.
@@ -1518,7 +1530,7 @@ module.exports = function createUnitInventoryRouter(deps) {
   });
 
   // POST /people/:id — body: { ownerUid, actorName, action: 'update' |
-  // 'disable' | 'enable' | 'regenerate', name?, phone? }. Renames a
+  // 'disable' | 'enable' | 'regenerate', name?, phone?, lang? }. Renames a
   // person, switches their link off or on, or gives them a new link (the
   // old one stops working). → { person }.
   router.post('/people/:id', async (req, res) => {
@@ -1535,6 +1547,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       const name = text(req.body?.name, MAX_ACTOR);
       if (!name) return res.status(400).json({ error: 'Write the person\'s name.' });
       patch.name = name; patch.phone = text(req.body?.phone, MAX_PHONE);
+      if (req.body?.lang !== undefined && ('lang' in person || personLang(req.body.lang) === 'en')) patch.lang = personLang(req.body.lang);
       const digits = patch.phone ? normalizePhone(patch.phone, await ownerCountryCode(ownerUid)) : '';
       if (patch.phone && !digits) return res.status(400).json({ error: 'That WhatsApp number doesn\'t look right: include the country code, e.g. +57 300 123 4567.' });
       if (!digits) { if ('cleaner_id' in person) { patch.cleaner_id = null; cleaner = null; } }
@@ -1559,7 +1572,12 @@ module.exports = function createUnitInventoryRouter(deps) {
       cleaner = { ...cleaner, ...cPatch };
     }
     else return res.status(400).json({ error: 'Unknown action.' });
-    const { error } = await supabase.from('unit_inventory_people').update(patch).eq('id', person.id);
+    let { error } = await supabase.from('unit_inventory_people').update(patch).eq('id', person.id);
+    if (error && patch.lang) {
+      // No `lang` column yet: save the rest.
+      delete patch.lang;
+      ({ error } = await supabase.from('unit_inventory_people').update(patch).eq('id', person.id));
+    }
     if (error) return sendSupabaseError(res, error);
     if (action !== 'invited') await auditLog({ entity: 'unit_inventory', entityId: listing.id, action: 'person_' + action, actorUid: String(ownerUid), actorName: text(actorName, MAX_ACTOR) || listing.owner || 'Owner', before: { name: person.name }, after: { name: patch.name || person.name } });
     res.json({ person: personFromDb({ ...person, ...patch }, cleaner) });
@@ -2628,7 +2646,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       // A database without the people table reads as no such person.
       const { data: p } = await supabase.from('unit_inventory_people')
         .select('*').eq('token', t).maybeSingle();
-      if (p) { person = { id: p.id, name: p.name || '', cleaner_id: p.cleaner_id || null }; link = { listing_id: p.listing_id, enabled: p.enabled }; }
+      if (p) { person = { id: p.id, name: p.name || '', cleaner_id: p.cleaner_id || null, lang: personLang(p.lang) }; link = { listing_id: p.listing_id, enabled: p.enabled }; }
     }
     // One answer for an unknown link and a switched-off one, so the
     // response doesn't confirm which tokens ever existed.
@@ -2778,7 +2796,7 @@ module.exports = function createUnitInventoryRouter(deps) {
       // Areas that don't have to be confirmed (every other one does).
       areasExempt: ((await loadAreaExemptions(listing.id)) || []).map(x => ({ areaEn: x.area_en || '', areaEs: x.area_es || '' })),
       // Whose link this is (their name is used for everything they do).
-      person: listing.person ? { name: listing.person.name } : null,
+      person: listing.person ? { name: listing.person.name, lang: personLang(listing.person.lang) } : null,
       // A person added by WhatsApp number: whether they have registered
       // (then "Mis apartamentos" lists all their units, on their phone).
       cleaner: await (async () => {

@@ -385,6 +385,8 @@ const STR = {
   peopleHelp:       { es: 'Agrega a cada persona del servicio de limpieza con su WhatsApp y envíale la invitación: todo lo que haga queda con su nombre. Si limpia para otros propietarios, al registrarse verá todos sus apartamentos en un solo lugar (tú solo ves los tuyos).', en: 'Add each person of the cleaning service with their WhatsApp and send them the invitation: everything they do carries their name. If they clean for other owners too, once registered they see all their apartments in one place (you only see yours).' },
   personName:       { es: 'Nombre', en: 'Name' },
   personPhone:      { es: 'WhatsApp (con código de país)', en: 'WhatsApp (with country code)' },
+  personLang:       { es: 'Idioma', en: 'Language' },
+  personLangHelp:   { es: 'La invitación, los recordatorios y su página van en este idioma.', en: 'The invitation, reminders and their page are in this language.' },
   personInvite:     { es: '📲 Enviar invitación por WhatsApp', en: '📲 Send invitation by WhatsApp' },
   personStatusNew:  { es: '⏳ Falta enviarle la invitación por WhatsApp', en: '⏳ WhatsApp invitation not sent yet' },
   personStatusInvited:{ es: '📲 Invitación enviada {ago} · aún no se registra', en: '📲 Invited {ago} · not registered yet' },

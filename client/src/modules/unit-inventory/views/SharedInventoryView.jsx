@@ -198,6 +198,9 @@ export default function SharedInventoryView({ token }) {
       // Areas the owner let off confirming; every other must be.
       areasExempt: d.areasExempt || [] });
     if (d.person && d.person.name) setName(d.person.name);
+    // The language the owner picked for this person, unless they have
+    // chosen one on this phone themselves.
+    if (d.person && d.person.lang && !readStored(LANG_KEY)) setLang(d.person.lang === 'en' ? 'en' : 'es-CO');
     folding.decide(items.length);
     return items;
   };

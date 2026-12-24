@@ -38,11 +38,14 @@ const waDigits = (phone) => String(phone || '').replace(/\D/g, '');
 // across owners. `ownerName` signs the message.
 // `onLookup(phone)` resolves what the server knows about a WhatsApp
 // number while it is typed (see GET /units/:id/people/lookup).
-export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlFor, onAdd, onAction, onInvited, onLookup }) {
+// Each person has a language ('es' by default, or 'en'): their WhatsApp
+// messages are written in it, and their page opens in it. `unitNameFor(lang)`
+// names the unit in that language ("Apto. 317" / "Apt. 317").
+export function PeopleLinks({ lang, people, unitName, unitNameFor, ownerName = '', busy, urlFor, onAdd, onAction, onInvited, onLookup }) {
   const T = (k, v) => tr(lang, k, v);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState('');
-  const [fields, setFields] = useState({ name: '', phone: '' });
+  const [fields, setFields] = useState({ name: '', phone: '', lang: 'es' });
   // What the server says about the number being added: null, 'checking'
   // or { valid, exists, name, registered, invitedAt, inThisUnit }.
   const [lookup, setLookup] = useState(null);
@@ -69,9 +72,10 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
   };
   const [copied, setCopied] = useState('');
   const message = (p) => {
-    const v = { name: p.name, apt: unitName, url: urlFor(p), owner: ownerName || '' };
-    if (!p.whatsapp) return tr('es-CO', 'personShareText', v);
-    return tr('es-CO', p.registeredAt ? 'personAddedText' : (p.invitedAt || p.cleanerInvitedAt) ? 'personRemindText' : 'personInviteText', v).replace(/, soy \.|, soy ,/, ',');
+    const ml = p.lang === 'en' ? 'en' : 'es-CO';
+    const v = { name: p.name, apt: unitNameFor ? unitNameFor(ml) : unitName, url: urlFor(p), owner: ownerName || '' };
+    if (!p.whatsapp) return tr(ml, 'personShareText', v);
+    return tr(ml, p.registeredAt ? 'personAddedText' : (p.invitedAt || p.cleanerInvitedAt) ? 'personRemindText' : 'personInviteText', v).replace(/, soy \.|, soy ,|, this is \.|, this is ,/, ',');
   };
   const status = (p) => {
     if (!p.whatsapp) return '';
@@ -84,7 +88,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
     catch (_e) { window.prompt(T('linkCopy'), urlFor(p)); }
   };
   const waHref = (p) => `https://wa.me/${waDigits(p.phone)}?text=${encodeURIComponent(message(p))}`;
-  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '' }); };
+  const startEdit = (p) => { setAdding(false); setEditing(p ? p.id : ''); setFields({ name: p ? p.name : '', phone: p ? p.phone : '', lang: p && p.lang === 'en' ? 'en' : 'es' }); };
   // WhatsApp is required; when adding, not a bad number or one already here.
   const phoneOk = !!fields.phone.trim() && !(adding && lookup && lookup !== 'checking' && (!lookup.valid || lookup.inThisUnit));
   const note = lookupNote();
@@ -98,6 +102,16 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
           <input value={fields.phone} maxLength={40} inputMode="tel" autoComplete="tel" placeholder="+57 300 123 4567" required aria-required="true"
             onChange={e => setFields(f => ({ ...f, phone: e.target.value }))} />
         </label>
+      </div>
+      <div className="uinv-field uinv-person-lang" role="radiogroup" aria-label={T('personLang')}>
+        <span>{T('personLang')}</span>
+        <div className="uinv-row">
+          {[['es', '🇪🇸 Español'], ['en', '🇺🇸 English']].map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={fields.lang === v} className={`uinv-btn uinv-btn-sm${fields.lang === v ? ' uinv-btn-p' : ''}`}
+              onClick={() => setFields(f => ({ ...f, lang: v }))}>{label}</button>
+          ))}
+        </div>
+        <span className="uinv-meta">{T('personLangHelp')}</span>
       </div>
       {note ? <p className={`uinv-lookup${note.cls}`} role="status">{note.text}</p>
         : !fields.phone.trim() && <span className="uinv-meta">{T('personPhoneRequired')}</span>}
@@ -119,6 +133,7 @@ export function PeopleLinks({ lang, people, unitName, ownerName = '', busy, urlF
             <span className="uinv-meta">
               {p.enabled ? (p.lastSeenAt ? T('personSeen', { ago: formatAgo(p.lastSeenAt, lang), when: formatWhen(p.lastSeenAt, lang) }) : T('personNeverSeen')) : T('personOff')}
               {p.phone ? ` · ${p.phone}` : ''}
+              {` · ${p.lang === 'en' ? '🇺🇸 English' : '🇪🇸 Español'}`}
             </span>
             {p.enabled && status(p) && <span className={`uinv-person-status${p.registeredAt ? ' uinv-person-status-ok' : ''}`}>{status(p)}</span>}
           </div>

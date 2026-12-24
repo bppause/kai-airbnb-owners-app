@@ -338,10 +338,10 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
   };
   // After adding: whether that WhatsApp already belonged to someone, and
   // if they still need to register (then a reminder is the next step).
-  const addPerson = async ({ name, phone }) => {
+  const addPerson = async ({ name, phone, lang: personLang }) => {
     let said = T('addedNew');
     const ok = await ownerCall(async () => {
-      const d = await api.post(`${unitBase}/people`, { ...who, name, phone });
+      const d = await api.post(`${unitBase}/people`, { ...who, name, phone, lang: personLang || 'es' });
       setPeople(prev => [...(prev || []), d.person]);
       if (d.existing) said = T(d.existing.registered ? 'addedRegistered' : 'addedPending', { name: d.existing.name || d.person.name });
     });
@@ -768,7 +768,7 @@ export default function UnitInventoryModal({ listing, user, onClose, initialTab,
               )}
               {people === null
                 ? <p className="uinv-help" style={{ marginTop: 10 }}>{T('peopleNeedsUpdate')}</p>
-                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} busy={busy} ownerName={(user.name || '').split(' ')[0]}
+                : <PeopleLinks lang={lang} people={people} unitName={aptDisplay(listing.apt, 'es-CO')} unitNameFor={l => aptDisplay(listing.apt, l)} busy={busy} ownerName={(user.name || '').split(' ')[0]}
                     urlFor={p => `${window.location.origin}/?inventory=${encodeURIComponent(p.token)}`} onAdd={addPerson} onAction={personAction} onInvited={personInvited} onLookup={lookupPhone} />}
             </div>
         )}
