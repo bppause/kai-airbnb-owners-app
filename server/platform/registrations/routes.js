@@ -13,6 +13,7 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
 const { linkCoOwner, coOwnerEmails, coOwnersOf, normEmail } = require('../../core/co-owners');
+const createCoOwnerRequests = require('./co-owner-requests');
 
 module.exports = function createRegistrationsRouter(deps) {
   const {
@@ -63,6 +64,11 @@ module.exports = function createRegistrationsRouter(deps) {
 
   const router = express.Router();
 
+  // Asking to be a co-owner of a unit that already has an owner; its main
+  // owner approves. See co-owner-requests.js.
+  const coOwnerRequests = createCoOwnerRequests(deps);
+  router.use('/co-owner-requests', coOwnerRequests.router);
+
   // GET /status                        — current user's most-recent registration
   //
   // With `email` (the signed-in Google email), a co-owner a unit's owner
@@ -70,6 +76,14 @@ module.exports = function createRegistrationsRouter(deps) {
   // someone who co-owns an approved unit in this community is approved
   // without a registration of their own: { …, status:'approved',
   // coOwner:true, listings: [the units they co-own] }.
+  //
+  // Not approved yet, the answer also carries `coOwnerRequests` (their
+  // pending or declined requests to co-own a unit, see co-owner-requests.js)
+  // and, with no registration of their own, either
+  //   - an invitation to a unit still waiting for admin approval:
+  //     { status:'pending', coOwnerInvite:{ apt, ownerName } } — they wait,
+  //     with no form to fill in; or
+  //   - a pending or declined request: { status, coOwnerRequest: … }.
   router.get('/status', async (req, res) => {
     if (!requireSupabaseEnv(res)) return;
     const uid = String(req.query.uid || '').trim();
@@ -89,12 +103,24 @@ module.exports = function createRegistrationsRouter(deps) {
         createdAt: first.created_at, coOwner: true, listings: coOwned.map(listingFromDb),
       });
     }
-    if (!latest) return res.json({ status:'none' });
+    const requests = latest && latest.status === 'approved' ? [] : await coOwnerRequests.requestsOf(uid, communityId);
+    if (!latest) {
+      // Invited as a co-owner of a unit an admin hasn't approved yet.
+      if (email) {
+        const { data: waiting } = await supabase.from('listings').select('apt, owner, owner_uid, co_owners')
+          .eq('community_id', communityId).eq('status', 'pending').contains('co_owners', [{ email }]).limit(1);
+        const w = (waiting || []).find(l => l.owner_uid !== uid);
+        if (w) return res.json({ status:'pending', userUid: uid, userEmail: email, coOwnerInvite: { apt: w.apt, ownerName: String(w.owner || '').trim().split(/\s+/)[0] || '' }, coOwnerRequests: requests });
+      }
+      const req0 = requests[0];
+      if (req0) return res.json({ status: req0.status === 'declined' ? 'declined' : 'pending', userUid: uid, userEmail: email, reason: req0.reason || '', coOwnerRequest: req0, coOwnerRequests: requests });
+      return res.json({ status:'none', coOwnerRequests: requests });
+    }
     const regId = latest.registration_id;
     const query = supabase.from('listings').select('*').eq('owner_uid', uid).eq('community_id', communityId).eq('status', latest.status).order('apt', { ascending:true });
     const { data: rows, error: rowError } = regId ? await query.eq('registration_id', regId) : await query;
     if (rowError) return sendSupabaseError(res, rowError);
-    res.json(registrationFromListingRows(rows || [latest]));
+    res.json({ ...registrationFromListingRows(rows || [latest]), ...(requests.length ? { coOwnerRequests: requests } : {}) });
   });
 
   // POST /                             — submit a new registration

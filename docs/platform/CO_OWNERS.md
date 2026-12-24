@@ -24,6 +24,36 @@ With it, they are a registered user of the unit.
    `{ status:'approved', coOwner:true, listings:[…] }`: **no admin
    approval and no registration form** — the unit already is approved.
 
+   If the owner's unit is itself still waiting for admin approval, the
+   co-owner who signs in sees "Te invitaron como copropietario del Apto
+   X…" and waits — no registration form (`coOwnerInvite` in the status
+   answer).
+
+## Asking to be a co-owner (the owner approves)
+
+Someone the owner hasn't added yet can ask:
+
+1. In the registration form (or "Agregar unidad" once in the app) they
+   type the unit's number. If it already has an approved owner, the form
+   says so — "El Apto. 317 ya tiene propietario (Brian O.). ¿Lo estás
+   registrando como copropietario?" (`CoOwnerAsk`).
+2. "Sí, soy copropietario" turns that entry into a **co-owner request**:
+   no unit details to fill in. "No, cambiar el número" clears it.
+3. The request (`co_owner_requests`, see
+   `server/platform/registrations/co-owner-requests.js`) goes to the
+   unit's **main owner only** — an in-app alert, an email, and a
+   "👥 Solicitudes de copropietario" box at the top of Mis Unidades with
+   Aprobar / Rechazar. Co-owners and admins can't answer it.
+4. While it waits, the person sees "Esperando al propietario del Apto
+   X" (and can withdraw it). Approved, they are added to the unit's
+   co-owners with their email and uid — linked at once — and get an
+   email; next time they open the app they are in. Declined, they see
+   the reason (optional) and can dismiss it, register a unit of their
+   own, or ask again.
+
+A unit already at 3 co-owners can't take a request (the owner removes
+one first). Someone whose email is already on the unit is simply linked.
+
 ## What a co-owner can do
 
 Everything the main owner can do on that unit, except **delete the unit**

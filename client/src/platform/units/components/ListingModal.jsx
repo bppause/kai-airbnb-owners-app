@@ -17,13 +17,16 @@ import { useApp } from "../../../core/app-state";
 import { appText, localizedTooltips, getDefaultTower } from "../../../core/i18n/app-text";
 import { validateWhatsApp, validateEmail } from "../../../core/utils";
 import { checkApartmentUnique } from "../../../core/api";
+import CoOwnerAsk, { askableConflict } from "./CoOwnerAsk";
 import Overlay from "../../../core/ui/Overlay";
 import Tip from "../../../core/ui/Tip";
 import { isCoOwnerOf } from "../ownership";
 
 const EMPTY_CO_OWNER = { firstName:'', middleName:'', lastName:'', whatsapp:'', email:'' };
 
-export default function ListingModal({ title, user, initial={}, onSave, onClose, config={} }) {
+// `onCoOwnerRequest(apt)` (adding a unit only): the number already has an
+// approved owner and the person says they co-own it — ask that owner.
+export default function ListingModal({ title, user, initial={}, onSave, onClose, config={}, onCoOwnerRequest }) {
   const { lang } = useApp();
   const tips = localizedTooltips(config, lang);
   const isEn = lang === 'en';
@@ -35,7 +38,9 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
   const [errors,setErrors]=useState({});
   const [coErrors,setCoErrors]=useState([]);
   const [checkingApt,setCheckingApt]=useState(false);
-  const s=(k,v)=>{ setF(p=>({...p,[k]:v})); setErrors(e=>({...e,[k]:undefined})); };
+  // { apt, owner } while asking "are you its co-owner?".
+  const [taken,setTaken]=useState(null);
+  const s=(k,v)=>{ setF(p=>({...p,[k]:v})); setErrors(e=>({...e,[k]:undefined})); if(k==='apt') setTaken(null); };
 
   const setCo=(i,k,v)=>{ setCoOwners(prev=>prev.map((o,idx)=>idx===i?{...o,[k]:v}:o)); setCoErrors(p=>p.map((ce,idx)=>idx===i&&ce?{...ce,[k]:undefined}:ce)); };
   const addCoOwner=()=>{ if(coOwners.length<3) setCoOwners(p=>[...p,{...EMPTY_CO_OWNER}]); };
@@ -47,6 +52,7 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
     setCheckingApt(true);
     try{
       const r = await checkApartmentUnique({ apt, ownerUid:user?.uid, excludeListingId:initial?.id || '' });
+      if(!initial?.id && onCoOwnerRequest && askableConflict(r)) { setTaken({ apt, owner:r.conflict.owner||'' }); return; }
       if(!r.available) setErrors(e=>({...e,apt:r.message || appText(lang,'validation.aptTaken')}));
     }catch(e){ setErrors(er=>({...er,apt:appText(lang,'validation.aptCheckFailed')})); }
     finally{ setCheckingApt(false); }
@@ -96,6 +102,7 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
         {/* ── Listing ──────────────────────────────────────── */}
         <div className="fg full form-section-hdr">🏠 {isEn?'Listing details':'Datos del listing'}</div>
         <div className="fg"><label>{appText(lang,"form.aptNumber")} <Tip text={tips.aptNumber}/></label><input className={inputCls("apt")} value={f.apt} onChange={e=>s("apt",e.target.value)} onBlur={checkApt} placeholder="000"/>{checkingApt&&<span className="help-msg">{appText(lang,'validation.aptChecking')}</span>}{errors.apt&&<span className="err-msg">{errors.apt}</span>}</div>
+        {taken && <div className="fg full"><CoOwnerAsk lang={lang} apt={taken.apt} ownerName={taken.owner} onYes={()=>onCoOwnerRequest(taken.apt)} onNo={()=>{ setTaken(null); s('apt',''); }}/></div>}
         <div className="fg"><label>{appText(lang,"form.tower")}</label><input value={f.tower} readOnly disabled className="locked-field"/></div>
         <div className="fg"><label>{appText(lang,"form.rooms")}</label><select className={inputCls("rooms")} value={f.rooms} onChange={e=>s("rooms",e.target.value)}><option>1</option><option>2</option><option>3</option><option>4</option><option>5+</option></select>{errors.rooms&&<span className="err-msg">{errors.rooms}</span>}</div>
         <div className="fg"><label>{appText(lang,"form.guestCapacity")}</label><input className={inputCls("guests")} type="number" value={f.guests} onChange={e=>s("guests",parseInt(e.target.value)||"")} min={1} max={20}/>{errors.guests&&<span className="err-msg">{errors.guests}</span>}</div>

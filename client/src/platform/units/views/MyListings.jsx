@@ -19,8 +19,9 @@ import UnitPlate from "../components/UnitPlate";
 import AptContactPopup from "../components/AptContactPopup";
 import UnitDetailCard from "../components/UnitDetailCard";
 import { isCoOwnerOf } from "../ownership";
+import CoOwnerRequests from "../components/CoOwnerRequests";
 
-export default function MyListings({ listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
+export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{}, onCoOwnerCancel=()=>{}, listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
   const { lang } = useApp();
   const [selectedId, setSelectedId] = useState(null);
   const [statFilter, setStatFilter] = useState(null); // null | 'open' | 'pendingResolution' | 'awaitingAdmin' | 'resolved'
@@ -52,6 +53,8 @@ export default function MyListings({ listings, allListings=listings, incidents, 
         </div>
         <button className="btn-p" onClick={onAdd}>{appText(lang,"listings.add")}</button>
       </div>
+
+      <CoOwnerRequests lang={lang} requests={coOwnerRequests} onDecide={onCoOwnerDecide} onCancel={onCoOwnerCancel} />
 
       {/* ── Feature: Profile completeness warning ── */}
       {(()=>{

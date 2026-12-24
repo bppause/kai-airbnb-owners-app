@@ -4,6 +4,11 @@
 // duplicate apt within submission, and remote uniqueness via
 // checkApartmentUnique. Tower auto-fills from the active community.
 //
+// A number that already has an approved owner asks "are you its
+// co-owner?" (CoOwnerAsk). Yes turns that entry into a co-owner request —
+// no unit details needed — which the unit's main owner approves; onSubmit
+// gets them as `coOwnerApts` ([{ apt }]) beside the `listings` to register.
+//
 // Lifted byte-identical from App.jsx in stage F23. Pulls lang via useApp();
 // user, onSubmit, submitText stay as per-instance props.
 //
@@ -15,6 +20,7 @@ import { appText, localizedTooltips, getDefaultTower } from "../../../core/i18n/
 import { OWNER_COUNTRIES, applyDialCode, validateWhatsApp, validateEmail } from "../../../core/utils";
 import { checkApartmentUnique } from "../../../core/api";
 import Tip from "../../../core/ui/Tip";
+import CoOwnerAsk, { CoOwnerChosen, askableConflict } from "../../units/components/CoOwnerAsk";
 
 export default function RegistrationListingForm({ user, onSubmit, submitText }) {
   const { lang } = useApp();
@@ -32,7 +38,10 @@ export default function RegistrationListingForm({ user, onSubmit, submitText }) 
     setWhatsapp(applyDialCode(whatsapp, code));
     setErrors(e=>({...e,whatsapp:undefined}));
   };
-  const setVal=(idx,k,v)=>{ setItems(rows=>rows.map((r,i)=>i===idx?{...r,[k]:v}:r)); setErrors(e=>({...e,[`${k}_${idx}`]:undefined})); };
+  const setVal=(idx,k,v)=>{ setItems(rows=>rows.map((r,i)=>i===idx?{...r,[k]:v,...(k==='apt'?{taken:null,asCoOwner:false}:{})}:r)); setErrors(e=>({...e,[`${k}_${idx}`]:undefined})); };
+  // `taken`: { apt, owner } when the number has an approved owner and the
+  // person hasn't answered yet; `asCoOwner`: they said they co-own it.
+  const setRow=(idx,patch)=>setItems(rows=>rows.map((r,i)=>i===idx?{...r,...patch}:r));
   const checkApt=async(idx)=>{
     const apt=String(items[idx]?.apt||'').trim();
     if(!apt || !/^[0-9]{3}$/.test(apt)) return;
@@ -41,6 +50,7 @@ export default function RegistrationListingForm({ user, onSubmit, submitText }) 
     setChecking(c=>({...c,[idx]:true}));
     try{
       const r = await checkApartmentUnique({ apt, ownerUid:user?.uid });
+      if(askableConflict(r)) { setRow(idx,{ taken:{ apt, owner:r.conflict.owner||'' }, asCoOwner:false }); return; }
       if(!r.available) setErrors(e=>({...e,[`apt_${idx}`]:r.message || appText(lang,'validation.aptTaken')}));
     }catch(e){ setErrors(er=>({...er,[`apt_${idx}`]:appText(lang,'validation.aptCheckFailed')})); }
     finally{ setChecking(c=>({...c,[idx]:false})); }
@@ -54,6 +64,8 @@ export default function RegistrationListingForm({ user, onSubmit, submitText }) 
     const seen={};
     items.forEach((f,i)=>{
       const apt=String(f.apt||'').trim();
+      if(f.asCoOwner){ if(seen[apt]) e[`apt_${i}`]=appText(lang,'validation.aptDuplicateLocal'); seen[apt]=true; return; }
+      if(f.taken){ e[`apt_${i}`]=isEn?'Answer whether you are a co-owner of this unit.':'Responde si eres copropietario de este apartamento.'; return; }
       if(!apt) e[`apt_${i}`]=appText(lang,'validation.aptRequired');
       else if(!/^[0-9]{3}$/.test(apt)) e[`apt_${i}`]=appText(lang,'validation.aptFormat');
       else if(seen[apt]) e[`apt_${i}`]=appText(lang,'validation.aptDuplicateLocal');
@@ -99,7 +111,11 @@ export default function RegistrationListingForm({ user, onSubmit, submitText }) 
       <div className="fg2">
         {/* ── Listing ──────────────────────────────────────── */}
         <div className="fg full form-section-hdr">🏠 {isEn?'Listing details':'Datos del listing'}</div>
-        <div className="fg"><label>{appText(lang,"form.aptNumber")} <Tip text={tips.aptNumber}/></label><input className={cls(`apt_${i}`)} value={f.apt} onChange={e=>setVal(i,'apt',e.target.value)} onBlur={()=>checkApt(i)} placeholder="000"/>{checking[i]&&<span className="help-msg">{appText(lang,'validation.aptChecking')}</span>}{errors[`apt_${i}`]&&<span className="err-msg">{errors[`apt_${i}`]}</span>}</div>
+        {f.asCoOwner ? <div className="fg full"><CoOwnerChosen lang={lang} apt={f.apt} ownerName={f.takenOwner} onUndo={()=>{ setRow(i,{ asCoOwner:false, taken:null, apt:'' }); }}/></div> : <>
+        <div className="fg"><label>{appText(lang,"form.aptNumber")} <Tip text={tips.aptNumber}/></label><input className={cls(`apt_${i}`)} value={f.apt} onChange={e=>setVal(i,'apt',e.target.value)} onBlur={()=>checkApt(i)} placeholder="000"/>{checking[i]&&<span className="help-msg">{appText(lang,'validation.aptChecking')}</span>}{errors[`apt_${i}`]&&!f.taken&&<span className="err-msg">{errors[`apt_${i}`]}</span>}</div>
+        {f.taken && <div className="fg full"><CoOwnerAsk lang={lang} apt={f.taken.apt} ownerName={f.taken.owner}
+          onYes={()=>{ setRow(i,{ asCoOwner:true, takenOwner:f.taken.owner, taken:null }); setErrors(e=>({...e,[`apt_${i}`]:undefined})); }}
+          onNo={()=>{ setRow(i,{ taken:null, apt:'' }); setErrors(e=>({...e,[`apt_${i}`]:undefined})); }}/></div>}
         <div className="fg"><label>{appText(lang,"form.tower")}</label><input value={getDefaultTower()} readOnly disabled className="locked-field"/></div>
         <div className="fg"><label>{appText(lang,"form.rooms")}</label><select className={cls(`rooms_${i}`)} value={f.rooms} onChange={e=>setVal(i,'rooms',e.target.value)}><option>1</option><option>2</option><option>3</option><option>4</option><option>5+</option></select>{errors[`rooms_${i}`]&&<span className="err-msg">{errors[`rooms_${i}`]}</span>}</div>
         <div className="fg"><label>{appText(lang,"form.guestCapacity")}</label><input className={cls(`guests_${i}`)} type="number" value={f.guests} onChange={e=>setVal(i,'guests',parseInt(e.target.value)||'')} min={1}/>{errors[`guests_${i}`]&&<span className="err-msg">{errors[`guests_${i}`]}</span>}</div>
@@ -110,8 +126,9 @@ export default function RegistrationListingForm({ user, onSubmit, submitText }) 
         <div className="fg"><label>{appText(lang,"form.operatorOptional")} {optLabel} <Tip text={tips.operator}/></label><input className={cls(`operator_${i}`)} value={f.operator} onChange={e=>setVal(i,'operator',e.target.value)} placeholder={appText(lang,"form.operatorPlaceholder")}/>{errors[`operator_${i}`]&&<span className="err-msg">{errors[`operator_${i}`]}</span>}</div>
         <div className="fg"><label>{appText(lang,"form.operatorEmailOptional")} <Tip text={tips.operatorEmail}/></label><input className={cls(`operatorEmail_${i}`)} type="email" value={f.operatorEmail} onChange={e=>setVal(i,'operatorEmail',e.target.value)} onBlur={e=>{const v=String(e.target.value||'').trim();const key=`operatorEmail_${i}`;if(v&&!validateEmail(v))setErrors(p=>({...p,[key]:appText(lang,'validation.operatorEmailInvalid')}));else setErrors(p=>({...p,[key]:undefined}));}} placeholder="operador@email.com"/>{errors[`operatorEmail_${i}`]&&<span className="err-msg">{errors[`operatorEmail_${i}`]}</span>}</div>
         <div className="fg full"><label>{appText(lang,"form.operatorWhatsappOptional")} <Tip text={tips.operatorWhatsapp}/></label><input className={cls(`operatorWhatsapp_${i}`)} type="tel" value={f.operatorWhatsapp} onChange={e=>setVal(i,'operatorWhatsapp',e.target.value)} onBlur={e=>{const v=String(e.target.value||'').trim();const key=`operatorWhatsapp_${i}`;const err=validateWhatsApp(v,lang);setErrors(p=>({...p,[key]:err||undefined}));}} placeholder="+57 300 000 0000"/>{errors[`operatorWhatsapp_${i}`]?<span className="err-msg">{errors[`operatorWhatsapp_${i}`]}</span>:<span className="help-msg">{isEn?'With country code, e.g. +57':'Con código de país, ej. +57'}</span>}</div>
+        </>}
       </div>
     </div>)}
-    <div className="mact"><button className="btn-ghost" onClick={()=>setItems(rows=>[...rows, makeBlank()])}>{appText(lang,"form.addAnotherListing")}</button><button className="btn-p" onClick={()=>{ if(validate()) onSubmit({ listings: items.map(x=>({...x,apt:String(x.apt).trim(),tower:x.tower||getDefaultTower(),operatorEmail:String(x.operatorEmail||'').trim().toLowerCase(),operatorWhatsapp:String(x.operatorWhatsapp||'').trim(),airbnb:String(x.airbnb||'').trim()})), profile:{ whatsapp:whatsapp.trim(), country } }); }}>{submitText}</button></div>
+    <div className="mact"><button className="btn-ghost" onClick={()=>setItems(rows=>[...rows, makeBlank()])}>{appText(lang,"form.addAnotherListing")}</button><button className="btn-p" onClick={()=>{ if(validate()) onSubmit({ listings: items.filter(x=>!x.asCoOwner).map(({taken,asCoOwner,takenOwner,...x})=>({...x,apt:String(x.apt).trim(),tower:x.tower||getDefaultTower(),operatorEmail:String(x.operatorEmail||'').trim().toLowerCase(),operatorWhatsapp:String(x.operatorWhatsapp||'').trim(),airbnb:String(x.airbnb||'').trim()})), coOwnerApts: items.filter(x=>x.asCoOwner).map(x=>({ apt:String(x.apt).trim() })), profile:{ whatsapp:whatsapp.trim(), country } }); }}>{items.length>0&&items.every(x=>x.asCoOwner)?(isEn?'Send co-owner request':'Enviar solicitud de copropietario'):submitText}</button></div>
   </div>;
 }
