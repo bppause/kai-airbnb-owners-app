@@ -10,10 +10,13 @@
 //   - the details (apartment, who, which email to sign in with, when);
 //   - one button, and what happens next.
 //
-//   sendCoOwnerInviteEmail          → co-owner: the owner added you
+//   sendCoOwnerInviteEmail          → co-owner: the owner added you — accept
+//                                     or decline (also the owner's resend)
 //   sendCoOwnerRequestEmail         → main owner: someone asks (action required)
 //   sendCoOwnerRequestReceivedEmail → requester: request sent, waiting
 //   sendCoOwnerDecisionEmail        → requester: approved / declined
+//   sendCoOwnerAnswerEmail          → main owner: their co-owner accepted,
+//                                     declined, or left
 //
 // `listing` and `request` are DB rows. None of them throws: each returns
 // { sent, skipped?, reason? }.
@@ -101,41 +104,96 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
   const build = {
     // To a co-owner the owner added by email (one email per person, so
     // each sees the address they must sign in with).
-    invite: async ({ listing, email, appUrl }) => {
+    // `reminder`: the owner sent it again because there's no answer yet.
+    invite: async ({ listing, email, appUrl, reminder = false }) => {
       const apt = listing.apt || '';
       const place = await placeOf(listing);
       const owner = String(listing.owner || '').trim() || 'El propietario';
       const ownerEn = String(listing.owner || '').trim() || 'The owner';
       const url = base(appUrl) + '/?view=my';
       return {
-        subject: `Te agregaron como copropietario del Apto ${apt} — entra con Google / You were added as co-owner of Apt ${apt}`,
+        subject: `${reminder ? 'Recordatorio — ' : ''}Acción requerida: ¿aceptas ser copropietario del Apto ${apt}? Entra con Google para aceptar o rechazar / ${reminder ? 'Reminder — ' : ''}Action required: accept or decline co-owner of Apt ${apt}`,
         es: half({
-          heading: `Eres copropietario del Apto ${apt}`,
-          intro: [`${owner} te agregó como copropietario del Apto ${apt}${place ? ` en ${place}` : ''}.`],
+          heading: `¿Aceptas ser copropietario del Apto ${apt}?`,
+          intro: [
+            `${owner} te invitó a ser copropietario del Apto ${apt}${place ? ` en ${place}` : ''}.${reminder ? ' Aún no has respondido.' : ''}`,
+            'No tendrás acceso hasta que aceptes.',
+          ],
           stepsTitle: 'Qué debes hacer',
           steps: [
-            'Toca "Entrar a la app".',
+            'Toca "Responder la invitación".',
             `Entra con Google usando este mismo correo: ${email}.`,
-            `Listo: el Apto ${apt} aparece en "Mis Unidades". No necesitas registrarte ni esperar aprobación.`,
+            `En "👥 Invitación de copropietario", toca ✅ Aceptar — o "No, gracias" si no eres copropietario. No necesitas registrarte.`,
           ],
-          details: [['Apartamento', `Apto ${apt}${place ? ` · ${place}` : ''}`], ['Te agregó', owner], ['Correo para entrar', email]],
-          next: 'Como copropietario puedes ver y atender incidentes, el inventario y los reportes de limpieza, y recibes las mismas alertas que el propietario. Solo el propietario principal puede eliminar la unidad o cambiar los copropietarios.',
-          note: `¿No conoces a ${owner}? Ignora este correo: sin entrar no tienes acceso a nada.`,
+          details: [['Apartamento', `Apto ${apt}${place ? ` · ${place}` : ''}`], ['Te invitó', owner], ['Correo para entrar', email]],
+          next: 'Si aceptas: puedes ver y atender incidentes, el inventario y los reportes de limpieza, y recibes las mismas alertas que el propietario (solo el propietario principal puede eliminar la unidad o cambiar los copropietarios). Puedes cambiar de opinión cuando quieras: aceptar después si dijiste que no, o dejar de ser copropietario desde "Mis Unidades".',
+          note: `¿No conoces a ${owner}? Ignora este correo o toca "No, gracias": sin aceptar no tienes acceso a nada.`,
         }),
         en: half({
-          heading: `You're a co-owner of Apt ${apt}`,
-          intro: [`${ownerEn} added you as a co-owner of Apt ${apt}${place ? ` at ${place}` : ''}.`],
+          heading: `Do you accept being a co-owner of Apt ${apt}?`,
+          intro: [
+            `${ownerEn} invited you to be a co-owner of Apt ${apt}${place ? ` at ${place}` : ''}.${reminder ? " You haven't answered yet." : ''}`,
+            'You get no access until you accept.',
+          ],
           stepsTitle: 'What you need to do',
           steps: [
-            'Tap "Entrar a la app" (open the app).',
+            'Tap "Responder la invitación" (answer the invitation).',
             `Sign in with Google using this same email: ${email}.`,
-            `Done: Apt ${apt} shows under "My Units". No registration or approval needed.`,
+            'Under "👥 Co-owner invitation", tap ✅ Accept — or "No, thanks" if you are not a co-owner. No registration needed.',
           ],
-          details: [['Apartment', `Apt ${apt}${place ? ` · ${place}` : ''}`], ['Added by', ownerEn], ['Email to sign in with', email]],
-          next: 'As a co-owner you can see and handle incidents, the inventory and cleaning reports, and you get the same alerts as the owner. Only the main owner can delete the unit or change co-owners.',
-          note: `Don't know ${ownerEn}? Ignore this email: without signing in you have no access.`,
+          details: [['Apartment', `Apt ${apt}${place ? ` · ${place}` : ''}`], ['Invited by', ownerEn], ['Email to sign in with', email]],
+          next: 'If you accept: you can see and handle incidents, the inventory and cleaning reports, and get the same alerts as the owner (only the main owner can delete the unit or change co-owners). You can change your mind any time: accept later if you said no, or stop being a co-owner from "My Units".',
+          note: `Don't know ${ownerEn}? Ignore this email or tap "No, thanks": without accepting you have no access.`,
         }),
-        button: { label: 'Entrar a la app / Open the app', url },
+        button: { label: 'Responder la invitación / Answer the invitation', url },
+      };
+    },
+
+    // To the MAIN owner: a co-owner they invited answered (or left).
+    // kind: 'accepted' | 'declined' | 'left'.
+    answer: async ({ listing, coOwner, kind, appUrl }) => {
+      const apt = listing.apt || '';
+      const place = await placeOf(listing);
+      const who = [coOwner.firstName, coOwner.middleName, coOwner.lastName].filter(Boolean).join(' ').trim() || coOwner.email || '';
+      const unitEs = `Apto ${apt}${place ? ` · ${place}` : ''}`;
+      const unitEn = `Apt ${apt}${place ? ` · ${place}` : ''}`;
+      const at = when(coOwner.acceptedAt || coOwner.declinedAt, 'es');
+      const atEn = when(coOwner.acceptedAt || coOwner.declinedAt, 'en');
+      const t = {
+        accepted: {
+          subject: `Aceptó: ${who} ya es copropietario del Apto ${apt} / Accepted: ${who} is now a co-owner of Apt ${apt}`,
+          es: ['aceptó ser copropietario', 'Nada. Ya puede administrar la unidad y recibe tus mismas alertas.', 'Puedes quitarlo cuando quieras: ✏️ Editar la unidad.'],
+          en: ['accepted being a co-owner', 'Nothing. They can now manage the unit and get your same alerts.', 'You can remove them any time: ✏️ Edit the unit.'],
+        },
+        declined: {
+          subject: `No aceptó: ${who} rechazó ser copropietario del Apto ${apt} / Declined: ${who} won't be a co-owner of Apt ${apt}`,
+          es: ['no aceptó ser copropietario', 'Nada, salvo que creas que fue un error: escríbele. Puede aceptar más adelante desde la app. Si no debe estar en la lista, quítalo con ✏️ Editar la unidad.', 'No tiene acceso a la unidad ni recibe alertas.'],
+          en: ['declined being a co-owner', "Nothing, unless you think it's a mistake: message them. They can still accept later in the app. If they shouldn't be on the list, remove them with ✏️ Edit the unit.", 'They have no access to the unit and get no alerts.'],
+        },
+        left: {
+          subject: `${who} dejó de ser copropietario del Apto ${apt} / ${who} left as co-owner of Apt ${apt}`,
+          es: ['dejó de ser copropietario', 'Nada. Si no debe estar en la lista, quítalo con ✏️ Editar la unidad. Puede volver a aceptar desde la app.', 'Ya no tiene acceso a la unidad ni recibe alertas.'],
+          en: ['left as a co-owner', "Nothing. If they shouldn't be on the list, remove them with ✏️ Edit the unit. They can accept again in the app.", 'They no longer have access to the unit or get alerts.'],
+        },
+      }[kind] || null;
+      if (!t) return null;
+      return {
+        subject: t.subject,
+        es: half({
+          heading: `${who} ${t.es[0]} del Apto ${apt}`,
+          intro: [t.es[2]],
+          stepsTitle: 'Qué debes hacer',
+          steps: [t.es[1]],
+          details: [['Apartamento', unitEs], ['Copropietario', who], ['Correo', coOwner.email || ''], ['Fecha', at]],
+        }),
+        en: half({
+          heading: `${who} ${t.en[0]} of Apt ${apt}`,
+          intro: [t.en[2]],
+          stepsTitle: 'What you need to do',
+          steps: [t.en[1]],
+          details: [['Apartment', unitEn], ['Co-owner', who], ['Email', coOwner.email || ''], ['Date', atEn]],
+        }),
+        button: { label: 'Ver Mis Unidades / Open My Units', url: base(appUrl) + '/?view=my' },
       };
     },
 
@@ -232,7 +290,7 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
             stepsTitle: 'Qué debes hacer',
             steps: ['Toca "Entrar a la app".', `Entra con Google usando este mismo correo: ${email}.`, `El Apto ${apt} aparece en "Mis Unidades".`],
             details: [['Apartamento', unitEs], ['Correo para entrar', email], ['Aprobado', when(request.decided_at, 'es')]],
-            next: 'Puedes ver y atender incidentes, el inventario y los reportes de limpieza, y recibes las mismas alertas que el propietario.',
+            next: 'Puedes ver y atender incidentes, el inventario y los reportes de limpieza, y recibes las mismas alertas que el propietario. Como tú lo pediste, no tienes que aceptar nada más; puedes dejar de ser copropietario cuando quieras desde "Mis Unidades".',
           }),
           en: half({
             heading: `Approved! You're a co-owner of Apt ${apt}`,
@@ -240,7 +298,7 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
             stepsTitle: 'What you need to do',
             steps: ['Tap "Entrar a la app" (open the app).', `Sign in with Google using this same email: ${email}.`, `Apt ${apt} shows under "My Units".`],
             details: [['Apartment', unitEn], ['Email to sign in with', email], ['Approved', when(request.decided_at, 'en')]],
-            next: 'You can see and handle incidents, the inventory and cleaning reports, and you get the same alerts as the owner.',
+            next: 'You can see and handle incidents, the inventory and cleaning reports, and you get the same alerts as the owner. Since you asked, there is nothing more to accept; you can stop being a co-owner any time from "My Units".',
           }),
           button: { label: 'Entrar a la app / Open the app', url: base(appUrl) + '/?view=my' },
         };
@@ -274,12 +332,12 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
     },
   };
 
-  const sendCoOwnerInviteEmail = async ({ listing, emails, appUrl }) => {
+  const sendCoOwnerInviteEmail = async ({ listing, emails, appUrl, reminder = false }) => {
     const list = normalizeRecipients(emails);
     if (!list.length) return { sent: false, skipped: true };
     const results = [];
     for (const email of list) {
-      const m = await build.invite({ listing, email, appUrl });
+      const m = await build.invite({ listing, email, appUrl, reminder });
       results.push(await send([email], m.subject, m));
     }
     return { sent: results.some(r => r && r.sent), results };
@@ -298,5 +356,11 @@ module.exports = function createCoOwnerEmails({ sendSpanishEmail, getCommunity }
     return send([request.requester_email], m.subject, m);
   };
 
-  return { sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, buildCoOwnerEmail: build, renderCoOwnerEmail: render };
+  const sendCoOwnerAnswerEmail = async ({ listing, coOwner, kind, appUrl }) => {
+    const m = await build.answer({ listing, coOwner, kind, appUrl });
+    if (!m) return { sent: false, skipped: true };
+    return send([listing.user_email || listing.email], m.subject, m);
+  };
+
+  return { sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, sendCoOwnerAnswerEmail, buildCoOwnerEmail: build, renderCoOwnerEmail: render };
 };

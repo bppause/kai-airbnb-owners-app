@@ -31,10 +31,12 @@ const { DEFAULT_EMAIL_TEMPLATES, DEFAULT_EMAIL_TEMPLATES_EN } = require('../temp
 // ─── Shared recipient helpers ────────────────────────────────────────────────
 // Pure functions; exported at module scope (after the factory below) so
 // per-module sender files can import them without going through the factory.
-// The owner's emails and every co-owner's (co-owners get the owner's alerts).
+// The owner's emails and every co-owner's who has accepted (co-owners get
+// the owner's alerts; an invited one doesn't until they accept).
+const { acceptedCoOwnerEmails } = require('./co-owners');
 const getListingOwnerEmails = (listing) => normalizeRecipients([
   listing?.email, listing?.user_email, listing?.userEmail,
-  ...[...(Array.isArray(listing?.co_owners) ? listing.co_owners : []), ...(Array.isArray(listing?.coOwners) ? listing.coOwners : [])].map(c => c && c.email),
+  ...acceptedCoOwnerEmails(listing || {}),
 ]);
 const getListingOperatorEmails = (listing) => normalizeRecipients([listing?.operator_email, listing?.operatorEmail]);
 

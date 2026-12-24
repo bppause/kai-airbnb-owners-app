@@ -2,7 +2,8 @@
 // has an owner (they typed its number in the registration or add-unit
 // form and answered "yes, I'm a co-owner"). Only the unit's MAIN owner
 // approves: approving adds them to listings.co_owners (with their email and
-// uid, so they are linked at once) and from then on they are a co-owner
+// uid, as 'accepted': they asked, so they already said yes) and from then
+// on they are a co-owner
 // like one the owner added (see server/core/co-owners.js). Declining tells
 // them so. Table: co_owner_requests (supabase/schema.sql).
 //
@@ -18,7 +19,7 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
-const { coOwnersOf, normEmail } = require('../../core/co-owners');
+const { coOwnersOf, coStatus, normEmail } = require('../../core/co-owners');
 
 const MAX_CO_OWNERS = 3;
 const clip = (v, n = 120) => String(v == null ? '' : v).trim().slice(0, n);
@@ -93,17 +94,19 @@ module.exports = function createCoOwnerRequests(deps) {
     if (!listing) return res.status(404).json({ error: `El Apto ${apt} no tiene un propietario aprobado todavía: no hay a quién pedirle acceso.` });
     if (listing.owner_uid === uid) return res.status(400).json({ error: 'Ya eres el propietario de este apartamento.' });
     const cos = coOwnersOf(listing);
-    // Already on the list by this email (the owner added them): link now.
+    // Already on the list by this email (the owner added them): asking is
+    // saying yes, so they are linked and accepted now.
     const mine = cos.findIndex(c => c && normEmail(c.email) === email);
     if (mine >= 0) {
-      if (cos[mine].uid !== uid) {
-        const next = cos.map((c, i) => (i === mine ? { ...c, uid } : c));
+      if (cos[mine].uid !== uid || coStatus(cos[mine]) !== 'accepted') {
+        const { declinedAt: _d, ...prev } = cos[mine];
+        const next = cos.map((c, i) => (i === mine ? { ...prev, uid, status: 'accepted', acceptedAt: new Date().toISOString() } : c));
         const { error } = await supabase.from('listings').update({ co_owners: next }).eq('id', listing.id);
         if (error) return sendSupabaseError(res, error);
       }
       return res.json({ linked: true, apt });
     }
-    if (cos.some(c => c && c.uid === uid)) return res.json({ linked: true, apt });
+    if (cos.some(c => c && c.uid === uid && coStatus(c) === 'accepted')) return res.json({ linked: true, apt });
     if (cos.length >= MAX_CO_OWNERS) return res.status(400).json({ error: `El Apto ${apt} ya tiene ${MAX_CO_OWNERS} copropietarios, el máximo. Pídele al propietario que quite uno.` });
     const { data: open, error: oErr } = await supabase.from('co_owner_requests').select('*')
       .eq('listing_id', listing.id).eq('requester_uid', uid).eq('status', 'pending').limit(1).maybeSingle();
@@ -187,8 +190,12 @@ module.exports = function createCoOwnerRequests(deps) {
       const email = normEmail(r.requester_email);
       const at = cos.findIndex(c => c && (normEmail(c.email) === email || c.uid === r.requester_uid));
       if (at < 0 && cos.length >= MAX_CO_OWNERS) return res.status(400).json({ error: `El Apto ${listing.apt} ya tiene ${MAX_CO_OWNERS} copropietarios. Quita uno (✏️ Editar) antes de aprobar.` });
-      const entry = { firstName: r.first_name || '', middleName: r.middle_name || '', lastName: r.last_name || '', whatsapp: r.whatsapp || '', email, uid: r.requester_uid };
-      const next = at >= 0 ? cos.map((c, i) => (i === at ? { ...c, email, uid: r.requester_uid, whatsapp: c.whatsapp || entry.whatsapp } : c)) : [...cos, entry];
+      const entry = { firstName: r.first_name || '', middleName: r.middle_name || '', lastName: r.last_name || '', whatsapp: r.whatsapp || '', email, uid: r.requester_uid, status: 'accepted', acceptedAt: now };
+      const next = at >= 0 ? cos.map((c, i) => {
+        if (i !== at) return c;
+        const { declinedAt: _d, ...prev } = c;
+        return { ...prev, email, uid: r.requester_uid, whatsapp: c.whatsapp || entry.whatsapp, status: 'accepted', acceptedAt: now };
+      }) : [...cos, entry];
       const { error: uErr } = await supabase.from('listings').update({ co_owners: next }).eq('id', listing.id);
       if (uErr) return sendSupabaseError(res, uErr);
       listing.co_owners = next;
