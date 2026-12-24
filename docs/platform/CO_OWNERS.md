@@ -109,7 +109,7 @@ or **change the co-owner list**:
 | Change co-owners | yes | no (shown read-only) |
 | Delete the unit | yes | no |
 | Incidents: mark seen, verify (Step 1), add resolution (Step 2) | yes | yes |
-| Inventory: everything on the owner screen | yes | yes |
+| Inventory: everything on the owner screen (items, areas, photos, import/export, cleaning staff and their links, notes for the next visit, working checks, settings, reports, damages, history) | yes | yes, once they accept |
 | Add another unit of their own (goes to admin approval) | yes | yes |
 
 The server checks this with `isUnitOwner(row, uid)` (main owner or linked
