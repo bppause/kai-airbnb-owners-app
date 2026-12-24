@@ -161,7 +161,7 @@ const {
   sendIncidentResolutionAddedEmail, sendIncidentResolvedEmail,
   sendGeneralIncidentSlaEmail,
 } = require('./modules/incidents/email-senders')(senderDeps);
-const { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerDecisionEmail } =
+const { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail } =
   require('./platform/units/email-senders')(senderDeps);
 const {
   sendRegistrationSubmittedEmail, sendRegistrationStatusEmail, sendRegistrationReviewerEmail,
@@ -216,7 +216,7 @@ const registrationsRouter = registrationsModule.createRouter({
   getCommunity, publicAppUrl, auditEvent,
   sendRegistrationStatusEmail, sendRegistrationSubmittedEmail, sendRegistrationReviewerEmail,
   sendTemplatedEmail, getEmailNotificationConfig, sendCoOwnerInviteEmail,
-  sendCoOwnerRequestEmail, sendCoOwnerDecisionEmail,
+  sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail,
   getGlobalAdminEmails, getDelegateAdminsWithPermission, getCommunityAdminEmails,
   canManageRegistrations, getUserRole,
 });
