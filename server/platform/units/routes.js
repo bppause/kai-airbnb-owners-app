@@ -93,7 +93,7 @@ module.exports = function createUnitsRouter(deps) {
     // own unit still goes through approval below.
     const { data: coOwnedApproved } = existingApproved ? { data: null } : await supabase
       .from('listings').select('id')
-      .eq('community_id', communityId).eq('status','approved').contains('co_owners', [{ uid: String(ownerUid) }])
+      .eq('community_id', communityId).eq('status','approved').contains('co_owners', [{ uid: String(ownerUid), status: 'accepted' }])
       .limit(1).maybeSingle();
     if (!existingApproved && !coOwnedApproved) return res.status(403).json({ error: 'You must complete the initial registration before adding more units.', code:'not_approved_yet' });
 
@@ -110,9 +110,11 @@ module.exports = function createUnitsRouter(deps) {
     const { data, error } = await supabase.from('listings').insert(listingToDb(item, communityId)).select('*').single();
     if (error) return sendSupabaseError(res, error);
     if (coOwnersParsed.coOwners.length > 0) {
-      const { error: coErr } = await supabase.from('listings').update({ co_owners: coOwnersParsed.coOwners }).eq('id', data.id);
+      // Each co-owner with an email starts 'invited': they must accept.
+      const coOwnersNew = carryCoOwnerLinks(coOwnersParsed.coOwners, []);
+      const { error: coErr } = await supabase.from('listings').update({ co_owners: coOwnersNew }).eq('id', data.id);
       if (coErr) warn('co_owners save failed (run schema migration): ' + (coErr.message || coErr));
-      else data.co_owners = coOwnersParsed.coOwners;
+      else data.co_owners = coOwnersNew;
     }
     await auditEvent({ listingId:data.id, registrationId, actorUid:ownerUid, actorName:owner, action:'registration_submitted', after:data });
     await auditLog({ entity:'listing', entityId:data.id, action:'create', actorUid:ownerUid, actorEmail:userEmail || '', actorName:owner, after:data });

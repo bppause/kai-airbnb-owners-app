@@ -20,13 +20,15 @@ import { checkApartmentUnique } from "../../../core/api";
 import CoOwnerAsk, { askableConflict } from "./CoOwnerAsk";
 import Overlay from "../../../core/ui/Overlay";
 import Tip from "../../../core/ui/Tip";
-import { isCoOwnerOf } from "../ownership";
+import { isCoOwnerOf, coOwnerStatus } from "../ownership";
 
 const EMPTY_CO_OWNER = { firstName:'', middleName:'', lastName:'', whatsapp:'', email:'' };
 
 // `onCoOwnerRequest(apt)` (adding a unit only): the number already has an
 // approved owner and the person says they co-own it — ask that owner.
-export default function ListingModal({ title, user, initial={}, onSave, onClose, config={}, onCoOwnerRequest }) {
+// `onResendInvite(email)` (editing, main owner): email a co-owner who
+// hasn't answered the invitation yet, again.
+export default function ListingModal({ title, user, initial={}, onSave, onClose, config={}, onCoOwnerRequest, onResendInvite }) {
   const { lang } = useApp();
   const tips = localizedTooltips(config, lang);
   const isEn = lang === 'en';
@@ -155,11 +157,21 @@ export default function ListingModal({ title, user, initial={}, onSave, onClose,
                 <input className={coErrors[i]?.email?'field-error':''} type="email" autoCapitalize="none" value={co.email||''} onChange={e=>setCo(i,'email',e.target.value)} placeholder="nombre@gmail.com"/>
                 {coErrors[i]?.email
                   ? <span className="err-msg">{coErrors[i].email}</span>
-                  : <span className="help-msg">{!String(co.email||'').trim()
-                      ? (isEn?'Without an email they are listed only as a contact.':'Sin correo queda solo como contacto.')
-                      : co.uid && String(initial?.coOwners?.[i]?.email||'').toLowerCase()===String(co.email).trim().toLowerCase()
-                        ? (isEn?'✓ Has signed in and can manage this unit.':'✓ Ya entró y puede administrar esta unidad.')
-                        : (isEn?'They will get an invitation by email and can sign in with Google.':'Recibirá una invitación por correo y podrá entrar con Google.')}</span>}
+                  : (()=>{
+                      const em=String(co.email||'').trim().toLowerCase();
+                      if(!em) return <span className="help-msg">{isEn?'Without an email they are listed only as a contact.':'Sin correo queda solo como contacto.'}</span>;
+                      // The saved entry with this same email: its answer.
+                      const saved=(initial?.coOwners||[]).find(x=>String(x?.email||'').trim().toLowerCase()===em);
+                      const st=saved?coOwnerStatus(saved):'new';
+                      const pendingUnit=initial?.status&&initial.status!=='approved';
+                      if(st==='accepted') return <span className="help-msg co-st co-st-accepted">{isEn?'✓ Accepted: can manage this unit.':'✓ Aceptó: puede administrar esta unidad.'}</span>;
+                      if(st==='declined') return <span className="help-msg co-st co-st-declined">{isEn?'🚫 Declined (or left). They can accept again from the app; no access until then.':'🚫 No aceptó (o se salió). Puede volver a aceptar desde la app; mientras tanto no tiene acceso.'}</span>;
+                      if(st==='invited') return <span className="help-msg co-st co-st-invited">{pendingUnit
+                        ?(isEn?'⏳ Invited: the email goes out when an admin approves the unit.':'⏳ Invitado: el correo sale cuando un administrador apruebe la unidad.')
+                        :(isEn?'⏳ Invited, no answer yet: no access until they accept.':'⏳ Invitado, sin respuesta: no tiene acceso hasta que acepte.')}
+                        {!pendingUnit&&onResendInvite&&!coOwnerEditing&&<> <button type="button" className="bsm co-resend" onClick={()=>onResendInvite(em)}>📨 {isEn?'Resend invitation':'Reenviar invitación'}</button></>}</span>;
+                      return <span className="help-msg">{isEn?'They will get an invitation by email to accept or decline.':'Recibirá una invitación por correo para aceptar o rechazar.'}</span>;
+                    })()}
               </div>
             </div>
           </div>

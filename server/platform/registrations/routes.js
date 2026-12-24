@@ -12,8 +12,9 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { warn } = require('../../../logger');
-const { linkCoOwner, coOwnerEmails, coOwnersOf, normEmail } = require('../../core/co-owners');
+const { linkCoOwner, invitedCoOwnerEmails, coOwnersOf, normEmail } = require('../../core/co-owners');
 const createCoOwnerRequests = require('./co-owner-requests');
+const createCoOwnerInvites = require('./co-owner-invites');
 
 module.exports = function createRegistrationsRouter(deps) {
   const {
@@ -53,10 +54,11 @@ module.exports = function createRegistrationsRouter(deps) {
     const result = registrationFromListingRows(updated || []);
     res.json(result);
     setImmediate(async () => { try { await sendRegistrationStatusEmail({ registration: result, appUrl: publicAppUrl(req), communityId }); } catch(e) { warn('Registration status email failed: ' + (e?.message || e)); } });
-    // An approved unit's co-owners with an email can sign in from now on.
+    // An approved unit's co-owners with an email are invited from now on:
+    // they sign in and accept (or decline).
     if (status === 'approved' && sendCoOwnerInviteEmail) {
       for (const row of updated || []) {
-        const emails = coOwnerEmails(row);
+        const emails = invitedCoOwnerEmails(row);
         if (emails.length) setImmediate(() => sendCoOwnerInviteEmail({ listing: row, emails, appUrl: publicAppUrl(req) }).catch(e => warn('Co-owner invite failed: ' + (e?.message || e))));
       }
     }
@@ -68,14 +70,21 @@ module.exports = function createRegistrationsRouter(deps) {
   // owner approves. See co-owner-requests.js.
   const coOwnerRequests = createCoOwnerRequests(deps);
   router.use('/co-owner-requests', coOwnerRequests.router);
+  // Invited by the owner: accept, decline, leave; the owner resends.
+  const coOwnerInvites = createCoOwnerInvites(deps);
+  router.use('/co-owner-invites', coOwnerInvites.router);
 
   // GET /status                        — current user's most-recent registration
   //
   // With `email` (the signed-in Google email), a co-owner a unit's owner
   // added by that email is linked here (their uid saved on the unit), and
-  // someone who co-owns an approved unit in this community is approved
-  // without a registration of their own: { …, status:'approved',
+  // someone who has ACCEPTED to co-own an approved unit in this community
+  // is approved without a registration of their own: { …, status:'approved',
   // coOwner:true, listings: [the units they co-own] }.
+  //
+  // Every answer also carries `coOwnerInvites`: approved units here where
+  // they are invited and haven't answered, or declined (they can accept
+  // later) — see co-owner-invites.js.
   //
   // Not approved yet, the answer also carries `coOwnerRequests` (their
   // pending or declined requests to co-own a unit, see co-owner-requests.js)
@@ -90,13 +99,16 @@ module.exports = function createRegistrationsRouter(deps) {
     if (!uid) return res.status(400).json({ error: 'uid is required.' });
     const communityId = getCommunityId(req);
     const email = normEmail(req.query.email);
-    const coOwned = email ? (await linkCoOwner(supabase, uid, email, warn)).filter(r => (r.community_id || 'kai') === communityId) : [];
+    const linked = email ? await linkCoOwner(supabase, uid, email, warn) : { accepted: [], invites: [] };
+    const coOwned = linked.accepted.filter(r => (r.community_id || 'kai') === communityId);
+    const invites = linked.invites.length ? await coOwnerInvites.invitesOf(email, communityId, uid) : [];
+    const withInvites = (body) => res.json(invites.length ? { ...body, coOwnerInvites: invites } : body);
     const { data: latest, error } = await supabase.from('listings').select('*').eq('owner_uid', uid).eq('community_id', communityId).in('status', ['pending','approved','declined']).order('created_at', { ascending:false }).limit(1).maybeSingle();
     if (error) return sendSupabaseError(res, error);
     if (coOwned.length && (!latest || latest.status !== 'approved')) {
       const me = coOwnersOf(coOwned[0]).find(c => normEmail(c && c.email) === email) || {};
       const first = coOwned[0];
-      return res.json({
+      return withInvites({
         id: 'coowner_' + uid, communityId, userUid: uid,
         userName: [me.firstName, me.middleName, me.lastName].filter(Boolean).join(' '),
         userEmail: email, status: 'approved', reason: '', reviewedByUid: '', reviewedByName: '', reviewedAt: '',
@@ -110,17 +122,17 @@ module.exports = function createRegistrationsRouter(deps) {
         const { data: waiting } = await supabase.from('listings').select('apt, owner, owner_uid, co_owners')
           .eq('community_id', communityId).eq('status', 'pending').contains('co_owners', [{ email }]).limit(1);
         const w = (waiting || []).find(l => l.owner_uid !== uid);
-        if (w) return res.json({ status:'pending', userUid: uid, userEmail: email, coOwnerInvite: { apt: w.apt, ownerName: String(w.owner || '').trim().split(/\s+/)[0] || '' }, coOwnerRequests: requests });
+        if (w) return withInvites({ status:'pending', userUid: uid, userEmail: email, coOwnerInvite: { apt: w.apt, ownerName: String(w.owner || '').trim().split(/\s+/)[0] || '' }, coOwnerRequests: requests });
       }
       const req0 = requests[0];
-      if (req0) return res.json({ status: req0.status === 'declined' ? 'declined' : 'pending', userUid: uid, userEmail: email, reason: req0.reason || '', coOwnerRequest: req0, coOwnerRequests: requests });
-      return res.json({ status:'none', coOwnerRequests: requests });
+      if (req0) return withInvites({ status: req0.status === 'declined' ? 'declined' : 'pending', userUid: uid, userEmail: email, reason: req0.reason || '', coOwnerRequest: req0, coOwnerRequests: requests });
+      return withInvites({ status:'none', coOwnerRequests: requests });
     }
     const regId = latest.registration_id;
     const query = supabase.from('listings').select('*').eq('owner_uid', uid).eq('community_id', communityId).eq('status', latest.status).order('apt', { ascending:true });
     const { data: rows, error: rowError } = regId ? await query.eq('registration_id', regId) : await query;
     if (rowError) return sendSupabaseError(res, rowError);
-    res.json({ ...registrationFromListingRows(rows || [latest]), ...(requests.length ? { coOwnerRequests: requests } : {}) });
+    withInvites({ ...registrationFromListingRows(rows || [latest]), ...(requests.length ? { coOwnerRequests: requests } : {}) });
   });
 
   // POST /                             — submit a new registration

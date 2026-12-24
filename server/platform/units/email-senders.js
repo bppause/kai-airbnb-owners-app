@@ -39,6 +39,6 @@ module.exports = function createUnitsSenders(deps) {
   // co-owner-emails.js.
   const coOwnerEmails = require('./co-owner-emails')({ sendSpanishEmail, getCommunity });
 
-  const { sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail } = coOwnerEmails;
-  return { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail };
+  const { sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, sendCoOwnerAnswerEmail } = coOwnerEmails;
+  return { sendListingChangeEmail, sendCoOwnerInviteEmail, sendCoOwnerRequestEmail, sendCoOwnerRequestReceivedEmail, sendCoOwnerDecisionEmail, sendCoOwnerAnswerEmail };
 };

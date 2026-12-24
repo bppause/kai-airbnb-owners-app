@@ -18,10 +18,11 @@ import IRow from "../../../modules/incidents/components/IRow";
 import UnitPlate from "../components/UnitPlate";
 import AptContactPopup from "../components/AptContactPopup";
 import UnitDetailCard from "../components/UnitDetailCard";
-import { isCoOwnerOf } from "../ownership";
+import { isCoOwnerOf, isMainOwner, coOwnerStatus } from "../ownership";
+import CoOwnerInvites from "../components/CoOwnerInvites";
 import CoOwnerRequests from "../components/CoOwnerRequests";
 
-export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{}, onCoOwnerCancel=()=>{}, listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
+export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{}, onCoOwnerCancel=()=>{}, coOwnerInvites=[], onCoOwnerAnswer=()=>{}, onCoOwnerLeave=null, onCoOwnerResend=null, listings, allListings=listings, incidents, user, contactProps={}, isGlobalAdmin=false, canResolveGlobal=false, onAdd, onEdit, onDelete, onInventory, onReport, onVerify, onResolve, onAddResolution, onNavigateToIncidents, onIncidentDetail=null, onAssign, onCloseGeneral }) {
   const { lang } = useApp();
   const [selectedId, setSelectedId] = useState(null);
   const [statFilter, setStatFilter] = useState(null); // null | 'open' | 'pendingResolution' | 'awaitingAdmin' | 'resolved'
@@ -54,7 +55,26 @@ export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{
         <button className="btn-p" onClick={onAdd}>{appText(lang,"listings.add")}</button>
       </div>
 
+      <CoOwnerInvites lang={lang} invites={coOwnerInvites} onAnswer={onCoOwnerAnswer} />
       <CoOwnerRequests lang={lang} requests={coOwnerRequests} onDecide={onCoOwnerDecide} onCancel={onCoOwnerCancel} />
+      {/* My units' co-owners who haven't answered their invitation yet. */}
+      {(()=>{
+        const waiting = listings.filter(l=>isMainOwner(l,user)&&l.status!=='pending'&&l.status!=='declined')
+          .flatMap(l=>(l.coOwners||[]).filter(c=>c&&c.email&&coOwnerStatus(c)==='invited').map(c=>({l,c})));
+        if(!waiting.length) return null;
+        return (
+          <div className="cor-box coinv-owner" id="co-owner-pending">
+            <h3>⏳ {isEn?'Co-owners who haven\'t accepted yet':'Copropietarios que aún no aceptan'} ({waiting.length})</h3>
+            {waiting.map(({l,c})=>(
+              <div key={l.id+c.email} className="cor-row">
+                <div className="cor-who"><strong>{[c.firstName,c.lastName].filter(Boolean).join(' ')||c.email}</strong> · {aptDisplay(l.apt,lang)}
+                  <div className="cor-meta">{c.email} · {isEn?'No access until they accept the invitation.':'Sin acceso hasta que acepte la invitación.'}</div></div>
+                {onCoOwnerResend&&<div className="cor-acts"><button type="button" className="bsm co-resend" onClick={()=>onCoOwnerResend(l,c.email)}>📨 {isEn?'Resend invitation':'Reenviar invitación'}</button></div>}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* ── Feature: Profile completeness warning ── */}
       {(()=>{
@@ -165,6 +185,7 @@ export default function MyListings({ coOwnerRequests=null, onCoOwnerDecide=()=>{
                       {onInventory&&<button className="bsm bs-edit" title={isEn?'Inventory':'Inventario'} onClick={()=>onInventory(l)}>📦 {isEn?'Inventory':'Inventario'}</button>}
                       <button className="bsm bs-edit" onClick={()=>onEdit(l)}>✏️</button>
                       {!coOwned&&<button className="bsm bs-del" onClick={()=>onDelete(l)}>🗑️</button>}
+                      {coOwned&&onCoOwnerLeave&&<button className="bsm bs-del co-leave" title={isEn?'Stop being a co-owner of this unit':'Dejar de ser copropietario de esta unidad'} onClick={()=>onCoOwnerLeave(l)}>🚪 {isEn?'Leave':'Salir'}</button>}
                     </div>
                     <span className={`fls-chev${isSel?' fls-chev-up':''}`} style={{marginLeft:'auto',flexShrink:0}}>›</span>
                     <AptContactPopup ownerName={l.owner} ownerEmail={l.userEmail||l.email} ownerWaRaw={l.contact} coOwners={l.coOwners||[]}/>

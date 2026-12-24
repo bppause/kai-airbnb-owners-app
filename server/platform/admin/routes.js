@@ -17,6 +17,7 @@
 
 const express = require('express');
 const { warn } = require('../../../logger');
+const { coOwnerUids } = require('../../core/co-owners');
 
 module.exports = function createAdminRouter(deps) {
   const {
@@ -172,7 +173,7 @@ module.exports = function createAdminRouter(deps) {
     const { data: approvedListings, error: lerr } = await supabase.from('listings').select('owner_uid,community_id,co_owners').eq('status','approved');
     if (lerr) return sendSupabaseError(res, lerr);
     // Owners and registered co-owners of approved units are members.
-    const approved = new Set((approvedListings || []).flatMap(x => [x.owner_uid, ...(Array.isArray(x.co_owners) ? x.co_owners.map(c => c && c.uid) : [])]).filter(Boolean));
+    const approved = new Set((approvedListings || []).flatMap(x => [x.owner_uid, ...coOwnerUids(x)]).filter(Boolean));
     const communityByUid = {};
     (approvedListings||[]).forEach(l => { if(l.owner_uid && l.community_id) { if(!communityByUid[l.owner_uid]) communityByUid[l.owner_uid]=[]; if(!communityByUid[l.owner_uid].includes(l.community_id)) communityByUid[l.owner_uid].push(l.community_id); } });
     const globalEmails = getGlobalAdminEmails();

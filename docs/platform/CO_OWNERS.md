@@ -20,14 +20,54 @@ With it, they are a registered user of the unit.
    approval sends the invitation when an admin approves it.
 3. The co-owner signs in with Google using that email. On that sign-in
    `GET /registrations/status?uid&email` writes their `uid` on the entry
-   (`linkCoOwner`, `server/core/co-owners.js`) and answers
-   `{ status:'approved', coOwner:true, listings:[…] }`: **no admin
-   approval and no registration form** — the unit already is approved.
+   (`linkCoOwner`, `server/core/co-owners.js`) — but linking is not
+   accepting. The answer carries `coOwnerInvites` and the app shows
+   **"👥 Invitación de copropietario — ✅ Aceptar / No, gracias"** (on the
+   registration screen for someone new, on Mis Unidades for someone
+   already in).
+4. **They must accept.** Accepting (`POST /registrations/co-owner-invites/:listingId/accept`)
+   makes them a co-owner: the status answers
+   `{ status:'approved', coOwner:true, listings:[…] }` — **no admin
+   approval and no registration form**, the unit already is approved.
 
    If the owner's unit is itself still waiting for admin approval, the
    co-owner who signs in sees "Te invitaron como copropietario del Apto
    X…" and waits — no registration form (`coOwnerInvite` in the status
    answer).
+
+### Each co-owner's status
+
+Every entry with an email has a `status` on `listings.co_owners`:
+
+| status | Means | Access + alerts |
+|---|---|---|
+| `invited` | The owner added them; no answer yet | no |
+| `accepted` | They accepted (or asked and the owner approved) | yes |
+| `declined` | They said no, or left later | no |
+
+Entries saved before statuses existed: with a `uid` → `accepted` (they
+were already using the unit), without → `invited`. Only the person
+changes their own status: the unit form ignores any `uid`/`status` the
+client sends (`carryCoOwnerLinks`).
+
+**They can change their mind any time:**
+
+- a declined invitation stays listed for them with **✅ Aceptar**;
+- a co-owner can leave from Mis Unidades (**🚪 Salir**), which is a
+  decline: no access, no alerts, and they can accept again later.
+
+The main owner is told each time (in the app and by email): accepted,
+declined, or left.
+
+### The owner resends a pending invitation
+
+Mis Unidades lists **"⏳ Copropietarios que aún no aceptan"** with
+**📨 Reenviar invitación**; the unit form (✏️) shows each co-owner's
+status and the same button. `POST /registrations/co-owner-invites/:listingId/resend`
+— main owner only, approved units, `invited` entries only (someone who
+declined can accept from the app; the owner can write to them), at most
+once every 10 minutes per person (`invitedAt`). The email is marked
+"Recordatorio".
 
 ## Asking to be a co-owner (the owner approves)
 
@@ -77,12 +117,13 @@ co-owner); the client with `ownsUnit` / `isMainOwner` / `isCoOwnerOf`
 
 Co-owners get the same alerts as the owner:
 
-- **Email** — `getListingOwnerEmails` includes every co-owner email, so
-  every email that goes to the owner (incidents, unit changes,
-  inventory/checkout notices) also goes to them, from the moment their
-  email is on the unit.
-- **In-app** — each owner alert is also written for every *linked*
-  co-owner (`withCoOwnerCopies`), so it starts after their first sign-in.
+- **Email** — `getListingOwnerEmails` includes every co-owner email that
+  has **accepted**, so every email that goes to the owner (incidents,
+  unit changes, inventory/checkout notices) also goes to them.
+- **In-app** — each owner alert is also written for every co-owner who
+  has accepted (`withCoOwnerCopies`).
+
+Invited or declined co-owners get none.
 
 ## The co-owner emails
 
@@ -94,7 +135,9 @@ sign in with, when) and one button.
 
 | When | To | Subject starts with | What they must do |
 |---|---|---|---|
-| The owner adds a co-owner's email (approved unit) | each co-owner, one email each | "Te agregaron como copropietario del Apto X — entra con Google" | Sign in with Google using *that* email |
+| The owner adds a co-owner's email (approved unit) | each co-owner, one email each | "Acción requerida: ¿aceptas ser copropietario del Apto X? Entra con Google para aceptar o rechazar" | Sign in with Google using *that* email, then Aceptar / No, gracias |
+| The owner resends it | that co-owner | "Recordatorio — Acción requerida: ¿aceptas …" | Same |
+| The co-owner accepts / declines / leaves | the main owner | "Aceptó: …" / "No aceptó: …" / "… dejó de ser copropietario …" | Nothing (remove them with ✏️ if they shouldn't be listed) |
 | Someone asks to be a co-owner | the main owner only | "Acción requerida: {nombre} pide ser copropietario del Apto X — apruébalo o recházalo" | Mis Unidades → Aprobar / Rechazar |
 | Same moment | the person who asked | "Solicitud enviada: copropietario del Apto X — esperando al propietario" | Nothing for now (they can withdraw it) |
 | The owner approves | the person who asked | "Aprobado: ya eres copropietario del Apto X — entra con Google" | Sign in with Google using that email |
@@ -105,8 +148,9 @@ only ever sees the owner's short name ("Brian O.").
 
 ## Removing or changing a co-owner
 
-Removing the entry, or changing its email, removes the access: the `uid`
-is carried across edits only for an entry whose email is unchanged.
+Removing the entry, or changing its email, removes the access: the
+`uid` and status are carried across edits only for an entry whose email
+is unchanged; a new or changed email starts as `invited`.
 The owner's own email can't be a co-owner email, and two co-owners
 can't share one.
 

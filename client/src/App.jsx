@@ -587,6 +587,45 @@ export default function App() {
     } catch(e) { showToast(e.message || 'Error', true); }
     finally { setSyncing(false); }
   };
+  // The invited person answers a co-owner invitation (accept / no thanks),
+  // or accepts one they declined before.
+  const answerCoOwnerInvite = async (inv, accept) => {
+    const isEn = lang === 'en';
+    if (!accept && !confirm(isEn ? `Decline being a co-owner of ${inv.apt}? You can still accept later.` : `¿No aceptas ser copropietario del ${inv.apt}? Podrás aceptar más adelante.`)) return;
+    setSyncing(true);
+    try {
+      await api.post('/api/registrations/co-owner-invites/' + encodeURIComponent(inv.listingId) + '/' + (accept ? 'accept' : 'decline'), { uid: user.uid, email: user.email });
+      await refreshRegistration();
+      if (isApproved) await loadAll(false);
+      showToast(accept
+        ? (isEn ? `✅ You are now a co-owner of ${inv.apt}.` : `✅ Ya eres copropietario del ${inv.apt}.`)
+        : (isEn ? 'Invitation declined. You can accept it later.' : 'Invitación rechazada. Puedes aceptarla más adelante.'));
+    } catch(e) { showToast(e.message || 'Error', true); }
+    finally { setSyncing(false); }
+  };
+  // A co-owner stops being one (they can accept again later).
+  const leaveCoOwnership = async (l) => {
+    const isEn = lang === 'en';
+    if (!confirm(isEn ? `Stop being a co-owner of ${l.apt}? You lose access and alerts; you can accept again later.` : `¿Dejar de ser copropietario del ${l.apt}? Pierdes el acceso y las alertas; podrás volver a aceptar más adelante.`)) return;
+    setSyncing(true);
+    try {
+      await api.post('/api/registrations/co-owner-invites/' + encodeURIComponent(l.id) + '/decline', { uid: user.uid, email: user.email });
+      await refreshRegistration();
+      await loadAll(false);
+      showToast(isEn ? `You are no longer a co-owner of ${l.apt}.` : `Ya no eres copropietario del ${l.apt}.`);
+    } catch(e) { showToast(e.message || 'Error', true); }
+    finally { setSyncing(false); }
+  };
+  // The main owner emails a pending invitation again.
+  const resendCoOwnerInvite = async (l, email) => {
+    const isEn = lang === 'en';
+    setSyncing(true);
+    try {
+      await api.post('/api/registrations/co-owner-invites/' + encodeURIComponent(l.id) + '/resend', { ownerUid: user.uid, email });
+      showToast(isEn ? `📨 Invitation sent again to ${email}.` : `📨 Invitación reenviada a ${email}.`);
+    } catch(e) { showToast(e.message || 'Error', true); }
+    finally { setSyncing(false); }
+  };
   // From "Add unit": the number belongs to someone else's unit → ask them.
   const addAsCoOwner = async (apt) => {
     const isEn = lang === 'en';
@@ -693,6 +732,7 @@ export default function App() {
     needsOwnerVerification.length ? { id:"ownerVerification", priority:1, icon:"✅", tone:"owner", title:appText(lang,"smart.ownerTitle"), msg:appText(lang,"smart.ownerMsg",{count:needsOwnerVerification.length}), count:needsOwnerVerification.length, action:()=>{setIncidentQuickFilter("ownerVerification");setView("incidents");setOpenDropdown(null);} } : null,
     ownerResolutionPending.length ? { id:"ownerResolution", priority:2, icon:"📝", tone:"owner", title:appText(lang,"smart.ownerResolutionTitle"), msg:appText(lang,"smart.ownerResolutionMsg",{count:ownerResolutionPending.length}), count:ownerResolutionPending.length, action:()=>{setIncidentQuickFilter("needsResolution");setView("incidents");setOpenDropdown(null);} } : null,
     needsAdminResolution.length ? { id:"readyResolve", priority:3, icon:"🛠️", tone:"resolve", title:appText(lang,"smart.resolveTitle"), msg:appText(lang,"smart.resolveMsg",{count:needsAdminResolution.length}), count:needsAdminResolution.length, action:()=>{setIncidentQuickFilter("requiresResolution");setView("incidents");setOpenDropdown(null);} } : null,
+    (registration?.coOwnerInvites||[]).some(i=>i.status==='invited') ? { id:"coOwnerInvites", priority:3.4, icon:"👥", tone:"registration", title: lang==='en' ? 'Co-owner invitation' : 'Invitación de copropietario', msg: lang==='en' ? 'You were invited to co-own a unit. Accept or decline in My Units.' : 'Te invitaron a ser copropietario de una unidad. Acepta o rechaza en Mis Unidades.', count:(registration.coOwnerInvites||[]).filter(i=>i.status==='invited').length, action:()=>{setView("my");setOpenDropdown(null);} } : null,
     coOwnerReqs.incoming.length ? { id:"coOwnerRequests", priority:3.5, icon:"👥", tone:"registration", title: lang==='en' ? 'Co-owner requests' : 'Solicitudes de copropietario', msg: lang==='en' ? `${coOwnerReqs.incoming.length} person(s) ask to co-own your units. Approve or decline in My Units.` : `${coOwnerReqs.incoming.length} persona(s) piden ser copropietarios de tus unidades. Aprueba o rechaza en Mis Unidades.`, count:coOwnerReqs.incoming.length, action:()=>{setView("my");setOpenDropdown(null);} } : null,
     effectiveCanManageRegistrations && pendingRegistrations.length ? { id:"registrations", priority:4, icon:"📝", tone:"registration", title:appText(lang,"smart.registrationTitle"), msg:appText(lang,"smart.registrationMsg",{count:pendingRegistrations.length}), count:pendingRegistrations.length, action:()=>{setView("approvals");setOpenDropdown(null);} } : null,
     unreadNotifications ? { id:"unread", priority:5, icon:"🔔", tone:"notice", title:appText(lang,"smart.unreadTitle"), msg:appText(lang,"smart.unreadMsg",{count:unreadNotifications}), count:unreadNotifications, action:()=>{setView("notifications");setOpenDropdown(null);} } : null,
@@ -961,7 +1001,7 @@ export default function App() {
   };
 
   if (!user) return <AppStateProvider value={appState}><AuthGate onLogin={login} setLang={setLang} complexLogo={complexLogo} complexNameEs={complexNameEs} complexNameEn={complexNameEn} complexLocation={complexLocation} complexBg={complexBg} onCommunitySelect={handleLoginCommunitySelect} /></AppStateProvider>;
-  if (!isApproved) return <AppStateProvider value={appState}><RegistrationGate user={user} registration={registration} onSubmit={submitRegistration} onCancelCoOwnerRequest={cancelCoOwnerRequest} onLogout={logout} syncing={syncing} toast={toast} setLang={setLang} complexLogo={complexLogo} complexName={complexName} complexLocation={complexLocation} complexBg={complexBg} /></AppStateProvider>;
+  if (!isApproved) return <AppStateProvider value={appState}><RegistrationGate user={user} registration={registration} onSubmit={submitRegistration} onCancelCoOwnerRequest={cancelCoOwnerRequest} onAnswerCoOwnerInvite={answerCoOwnerInvite} onLogout={logout} syncing={syncing} toast={toast} setLang={setLang} complexLogo={complexLogo} complexName={complexName} complexLocation={complexLocation} complexBg={complexBg} /></AppStateProvider>;
 
   return (
     <AppStateProvider value={appState}>
@@ -1087,7 +1127,7 @@ export default function App() {
         {view==="approvals" && user && effectiveCanManageRegistrations && <PendingApprovalsView pending={pendingRegistrations} onApprove={id=>reviewRegistrationAction(id,'approve')} onDecline={id=>reviewRegistrationAction(id,'decline')} active={activeRegistrations} />}
         {view==="analytics" && user && (effectiveIsGlobalAdmin || analyticsEnabledForAll) && <AnalyticsDashboard user={user} contactProps={contactProps} showToast={showToast} isGlobalAdmin={effectiveIsGlobalAdmin} />}
         {view==="admin" && user && ((effectiveIsGlobalAdmin || effectiveRole === 'delegate_admin' || effectiveIsCommunityAdmin) ? <ErrorBoundary section="admin" fallback={(err)=><AdminFallback error={err}/>}><AdminSettings config={adminInfo.config || {}} user={user} listings={listings} contactProps={contactProps} onSave={saveAdminConfig} showToast={showToast} adminInfo={adminInfo} /></ErrorBoundary> : <AdminAccessHelp user={user} adminInfo={adminInfo} />)}
-        {view==="my" && user && <><DashboardGreeting user={user} role={effectiveIsGlobalAdmin?'global':effectiveRole==='delegate_admin'?'delegate':'standard'} pendingOwner={needsOwnerVerification.length} pendingOwnerResolution={needsOwnerResolution.length} pendingResolve={needsAdminResolution.length} pendingRegistrations={effectiveCanManageRegistrations?pendingRegistrations.length:0} myOpenCount={needsOwnerVerification.length} onOwnerClick={()=>{setIncidentQuickFilter('ownerVerification');setView('incidents');}} onResolveClick={()=>{setIncidentQuickFilter('requiresResolution');setView('incidents');}} onRegistrationsClick={()=>setView('approvals')} setView={setView}/><MyListings coOwnerRequests={coOwnerReqs} onCoOwnerDecide={decideCoOwnerRequest} onCoOwnerCancel={cancelCoOwnerRequest} listings={myListings} allListings={listings} incidents={incidents} user={user} contactProps={contactProps} isGlobalAdmin={effectiveIsGlobalAdmin} canResolveGlobal={canResolveIncidentsNow} onAdd={()=>setModal({type:"addListing"})} onEdit={l=>setModal({type:"editListing",data:l})} onDelete={deleteListing} onInventory={l=>setModal({type:"unitInventory",data:l})} onReport={l=>setModal({type:"incident",data:{aptId:l.id}})} onVerify={inc=>setModal({type:"verifyIncident",data:inc})} onResolve={resolveIncident} onAddResolution={inc=>setModal({type:"addResolution",data:inc})} onNavigateToIncidents={f=>{setIncidentQuickFilter({type:'floorFilter',aptIds:f.aptIds,status:f.status||'all'});setView('incidents');}} onIncidentDetail={openIncidentDetail} onAssign={inc=>setModal({type:'assignGeneral',data:inc})} onCloseGeneral={inc=>setModal({type:'closeGeneral',data:inc})} /></>}
+        {view==="my" && user && <><DashboardGreeting user={user} role={effectiveIsGlobalAdmin?'global':effectiveRole==='delegate_admin'?'delegate':'standard'} pendingOwner={needsOwnerVerification.length} pendingOwnerResolution={needsOwnerResolution.length} pendingResolve={needsAdminResolution.length} pendingRegistrations={effectiveCanManageRegistrations?pendingRegistrations.length:0} myOpenCount={needsOwnerVerification.length} onOwnerClick={()=>{setIncidentQuickFilter('ownerVerification');setView('incidents');}} onResolveClick={()=>{setIncidentQuickFilter('requiresResolution');setView('incidents');}} onRegistrationsClick={()=>setView('approvals')} setView={setView}/><MyListings coOwnerRequests={coOwnerReqs} onCoOwnerDecide={decideCoOwnerRequest} onCoOwnerCancel={cancelCoOwnerRequest} coOwnerInvites={registration?.coOwnerInvites||[]} onCoOwnerAnswer={answerCoOwnerInvite} onCoOwnerLeave={leaveCoOwnership} onCoOwnerResend={resendCoOwnerInvite} listings={myListings} allListings={listings} incidents={incidents} user={user} contactProps={contactProps} isGlobalAdmin={effectiveIsGlobalAdmin} canResolveGlobal={canResolveIncidentsNow} onAdd={()=>setModal({type:"addListing"})} onEdit={l=>setModal({type:"editListing",data:l})} onDelete={deleteListing} onInventory={l=>setModal({type:"unitInventory",data:l})} onReport={l=>setModal({type:"incident",data:{aptId:l.id}})} onVerify={inc=>setModal({type:"verifyIncident",data:inc})} onResolve={resolveIncident} onAddResolution={inc=>setModal({type:"addResolution",data:inc})} onNavigateToIncidents={f=>{setIncidentQuickFilter({type:'floorFilter',aptIds:f.aptIds,status:f.status||'all'});setView('incidents');}} onIncidentDetail={openIncidentDetail} onAssign={inc=>setModal({type:'assignGeneral',data:inc})} onCloseGeneral={inc=>setModal({type:'closeGeneral',data:inc})} /></>}
         {view==="profile" && user && <ProfileView user={user} userProfile={userProfile} onSave={saveProfile} communities={adminInfo.communities||[]} currentCommunityId={adminInfo.communityId||getCommunityId()} onSwitchCommunity={switchCommunity} reputation={reputation} reputationLoading={reputationLoading} loadReputation={loadReputation} />}
         {view==="help" && <HelpView effectiveRole={effectiveRole} effectiveIsGlobalAdmin={effectiveIsGlobalAdmin} delegatePerms={delegatePerms} listings={listings} incidents={incidents} user={user} setView={setView} onReport={()=>{ if(!user){login();return;} setModal({type:'incident'}); }} onAddListing={()=>{ if(!user){login();return;} setModal({type:'addListing'}); }} setIncidentQuickFilter={setIncidentQuickFilter} openMore={()=>setOpenDropdown('more')} onStartTour={()=>setShowTour(true)} />}
       </main>
@@ -1170,7 +1210,7 @@ export default function App() {
       })()}
       {/* LoginModal removed — Google popup handles auth directly */}
       {modal?.type==="addListing" && <ListingModal title={appText(lang,"listings.add")} config={adminInfo.config} user={user} onSave={addListing} onCoOwnerRequest={addAsCoOwner} onClose={()=>setModal(null)} />}
-      {modal?.type==="editListing" && <ListingModal title={appText(lang,"modal.listing.editTitle")} config={adminInfo.config} user={user} initial={modal.data} onSave={d=>editListing(modal.data.id, modal.data.ownerUid, d)} onClose={()=>setModal(null)} />}
+      {modal?.type==="editListing" && <ListingModal title={appText(lang,"modal.listing.editTitle")} config={adminInfo.config} user={user} initial={modal.data} onResendInvite={email=>resendCoOwnerInvite(modal.data, email)} onSave={d=>editListing(modal.data.id, modal.data.ownerUid, d)} onClose={()=>setModal(null)} />}
       {modal?.type==="unitInventory" && <UnitInventoryModal listing={modal.data} user={user} onClose={()=>setModal(null)} initialTab={modal.tab} openCheckId={modal.checkId} />}
       {modal?.type==="incident" && <IncidentModal config={adminInfo.config} listings={listings} user={user} presetApt={modal.data?.aptId} onSave={addIncident} onClose={()=>{setModal(null);loadAll(false);}} />}
       {modal?.type==="verifyIncident" && <VerifyIncidentModal config={adminInfo.config} incident={modal.data} onSave={payload=>verifyIncident(modal.data.id,payload)} onClose={()=>{setModal(null);loadAll(false);}} />}
