@@ -526,6 +526,12 @@ unnoticed.
   person once they've been on the list a day and not invited in the last
   two days, then again every 3 days (`owner_reminded_at`), until they
   register or are switched off.
+- **Each person's language.** The owner picks 🇪🇸 Español (the default)
+  or 🇺🇸 English for each person when adding or editing them
+  (`unit_inventory_people.lang`, 'es' | 'en'). Their WhatsApp invitation,
+  reminder and link messages are written in it, and their page opens in
+  it — unless they have switched that page's language on their phone
+  themselves, which wins. The list shows each person's language.
 - **When the checklist was last opened.** Opening the cleaning-service
   page stamps who opened it: a person's own link sets their
   `last_seen_at`; the unit's general link sets `last_opened_at` and
@@ -750,7 +756,7 @@ is missing. That file is generated from the inventory section of
 | `unit_inventory_checks` | One row per completed count: who, when, the unit's totals against baseline at that moment, the items that were off or noted (`results`) and how many damage reports came with it. If the newer columns are missing the count is still recorded without them. If this table is missing (schema not re-run since it was added) the screens still load and report no complete count; only marking one fails. |
 | `unit_inventory_videos` | The checkout video: where it is in the `inventory-videos` storage bucket, type, size, length, who, `uploading` / `ready`, and the completed count it belongs to. `keep` / `kept_by` / `kept_at`: kept as evidence by the owner. Kept until all videos together pass the storage limit; then the oldest of completed counts are deleted (row and file) to make room — never one under 30 days old or kept as evidence. A missing table means no video is asked for. The bucket is created by `schema.sql`, or by the server on first use. |
 | `unit_inventory_count_photos` | Optional item photos at a checkout: unattached while the visit is under way, then tied to the completed count (`check_id`). Pruned to the 12 most recent counts per unit. A missing table means photos aren't asked for and counts complete as before. |
-| `unit_inventory_people` | The cleaning service's people with their own link: name, phone, `token`, `enabled`, `last_seen_at`. Switched off, never deleted. |
+| `unit_inventory_people` | The cleaning service's people with their own link: name, phone, `lang` (es | en), `token`, `enabled`, `last_seen_at`. Switched off, never deleted. |
 | `unit_inventory_tasks` | The owner's notes for the next visit: text with its language and translation, optional `item_id`, `open` → `done` or `blocked` (who, when, note / reason) → `archived`. |
 | `unit_inventory_function_checks` | The owner's working checks: names and how-to-test in both languages, optional `item_id`, `position`, `uses_batteries`. |
 | `unit_inventory_function_results` | The answers of the visit under way (`ok` / `fail`, note, who, `batteries` changed). Completing a count copies them into `unit_inventory_checks.function_results` (with `functions_failed`) and clears them. |
@@ -784,8 +790,8 @@ Mounted at `/api/m/unit-inventory`.
 | `GET /cleaner/:token` | the registered cleaner | Their name and every unit they're switched on for, across owners: `{ cleaner, units: [{ token, apt, tower, owner, lastCheckAt, openNotes }] }` |
 | `POST /units/:listingId/items/move` | owner | `{ itemIds, toEn, toEs }`: moves those items to that area (existing or new) → `{ changed }` |
 | `PUT /items/:id` | owner | Edit an item's area, description, owner note |
-| `POST /units/:listingId/people` | owner | `{ name, phone }` (WhatsApp required): a person with their own link → `{ person, existing }` — `existing` is `{ name, registered }` when that number already belonged to someone, else null. 503 without the table |
-| `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate\|invited\|reset_registration, name?, phone? }` → `{ person }` (`invited`: the owner tapped the WhatsApp invitation; `reset_registration`: the cleaner registers again) |
+| `POST /units/:listingId/people` | owner | `{ name, phone, lang? }` (WhatsApp required; `lang` 'es' default or 'en'): a person with their own link → `{ person, existing }` — `existing` is `{ name, registered }` when that number already belonged to someone, else null. 503 without the table |
+| `POST /people/:id` | owner | `{ action: update\|disable\|enable\|regenerate\|invited\|reset_registration, name?, phone?, lang? }` → `{ person }` (`invited`: the owner tapped the WhatsApp invitation; `reset_registration`: the cleaner registers again) |
 | `POST /units/:listingId/tasks` | owner | `{ text, itemId?, lang }`: a note for the next visit (translated) → `{ task }` |
 | `POST /tasks/:id` | owner | `{ action: archive\|reopen\|delete }` → `{ task }` (null when deleted) |
 | `GET/POST/DELETE /units/:listingId/functions/:checkId/photos[/:photoId]` | owner | A check's example photos (`?first=1`: the first only), at most 3 |
